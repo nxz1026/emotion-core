@@ -400,7 +400,7 @@ lkl outcome          # daily.sh 已含此步
 
 仪表盘（本地 nginx 反代，全中文化界面）：
 
-- **URL**: `https://140.83.62.161/stock/`（本机 `NDORACLE` 的 nginx
+- **URL**: `https://shegong.me/stock/`（本机 `NDORACLE` 的 nginx
   `location /stock/ → proxy_pass http://127.0.0.1:8098/`，server 级 basic auth）
 - **凭证**: 见运维记录（`/etc/nginx/.htpasswd`，本 README **不再明文存放口令**——
   2026-09-18 巡检发现历史版本曾把 `user/pass` 明文写在此处并随提交推到远端，
@@ -423,7 +423,7 @@ lkl outcome          # daily.sh 已含此步
 - **本地服务**: `systemd` → `lkl-dash.service`（`sudo systemctl restart lkl-dash.service` 重启；`journalctl -u lkl-dash.service` 看日志）
 - **代码**: `dashboard/`（app.py / loader.py / index.html），纯标准库零依赖
 - **归属澄清**（2026-09-17 核实）: 本目录是**龙空龙复盘 UI**，线上 `127.0.0.1:8098`、nginx 路由 **`/stock/`**。
-  它与 `https://140.83.62.161/dashboard/`（8099「统一门户」，仓库 `nxz1026/dashboard`）、
+  它与 `https://shegong.me/dashboard/`（8099「统一门户」，仓库 `nxz1026/dashboard`）、
   `/dashboard/jc/`（8077 体彩竞彩看板，`league-v2`）是**三套互不相同的应用**，同名勿混。
 
 ## 测试

@@ -156,9 +156,9 @@ location /trade/ {
 sudo -n systemctl restart emotion-core-dash
 
 # 验证（不带凭据应得 401）
-curl -k -o /dev/null -w '%{http_code}\n' https://140.83.62.161/trade/health   # 401
-curl -k -u admin:**** https://140.83.62.161/trade/health                      # {"ok": true, ...}
-curl -k -u admin:**** "https://140.83.62.161/trade/decisions?date=2026-09-30"
+curl -o /dev/null -w '%{http_code}\n' https://shegong.me/trade/health   # 401
+curl -u admin:**** https://shegong.me/trade/health                      # {"ok": true, ...}
+curl -u admin:**** "https://shegong.me/trade/decisions?date=2026-09-30"
 ```
 
 ## 代码位置
