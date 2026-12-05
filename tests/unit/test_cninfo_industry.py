@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import time
+
 import pandas as pd
+import pytest
 
 from emotion_core.data.providers import cninfo_industry as ci
+
+
+@pytest.fixture(autouse=True)
+def _isolated_neg_cache(tmp_path, monkeypatch):
+    """负缓存指到 tmp：测试互不污染，也不写真实 var/。"""
+    monkeypatch.setattr(ci, "_NEG_CACHE_PATH", tmp_path / "neg.json")
 
 
 def _profile(industry: object) -> pd.DataFrame:
@@ -70,3 +80,33 @@ def test_fetch_industry_map_all_fail_returns_empty(monkeypatch):
 
     monkeypatch.setattr(ci, "fetch_industry", boom)
     assert ci.fetch_industry_map(["600519"], workers=1, progress_every=0) == {}
+
+
+def test_fetch_industry_map_neg_cache_skips_dead_codes(monkeypatch):
+    monkeypatch.setattr(ci, "_FETCH_RETRY", 1)
+    calls: list[str] = []
+
+    def fake(symbol: str) -> str | None:
+        calls.append(symbol)
+        if symbol == "000002":
+            raise ci.FetchError("巨潮公司概况空响应: 000002", ValueError("records=0"))
+        return f"行业-{symbol}"
+
+    monkeypatch.setattr(ci, "fetch_industry", fake)
+
+    first = ci.fetch_industry_map(["600519", "000002", "300750"], workers=2, progress_every=0)
+    assert first == {"600519": "行业-600519", "300750": "行业-300750"}
+    second = ci.fetch_industry_map(["600519", "000002", "300750"], workers=2, progress_every=0)
+    assert second == first
+    assert calls.count("000002") == 1, "确证空响应的代码第二轮必须走负缓存，不再请求"
+
+
+def test_fetch_industry_map_neg_cache_expires(monkeypatch, tmp_path):
+    monkeypatch.setattr(ci, "_FETCH_RETRY", 1)
+    stale = time.time() - 8 * 86400  # 超过 7 天 TTL
+    (tmp_path / "neg.json").write_text(json.dumps({"000002": stale}), encoding="utf-8")
+    monkeypatch.setattr(ci, "fetch_industry", lambda symbol: f"行业-{symbol}")
+
+    assert ci.fetch_industry_map(["000002"], workers=1, progress_every=0) == {
+        "000002": "行业-000002"
+    }, "过期负缓存必须重新请求"

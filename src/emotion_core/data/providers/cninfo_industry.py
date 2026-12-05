@@ -20,10 +20,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import os
+import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import akshare as ak
 
@@ -41,6 +45,39 @@ _INDUSTRY_COL = "所属行业"
 
 #: 默认并发数。实测 4 并发稳定、无 429/封禁；再高收益递减（瓶颈在单只 1.17s 往返）。
 DEFAULT_WORKERS = 4
+
+#: 负缓存 TTL：确证「巨潮无概况」（records=0，多为退市股，2026-12-05 实测固定
+#: 98 只）的代码 7 天内不再请求——数据侧缺席是持久的，重试无意义。
+_NEG_TTL_SECONDS: float = 7 * 86400
+
+#: 负缓存文件（repo var/ 已在 .gitignore）。None = 关闭（测试隔离用）。
+_NEG_CACHE_PATH: Path | None = (
+    Path(__file__).resolve().parents[4] / "var" / "cninfo_industry_neg_cache.json"
+)
+
+
+def _load_neg_cache() -> dict[str, float]:
+    if _NEG_CACHE_PATH is None:
+        return {}
+    try:
+        data = json.loads(_NEG_CACHE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(code): float(ts) for code, ts in data.items()}
+
+
+def _save_neg_cache(dead: dict[str, float]) -> None:
+    if _NEG_CACHE_PATH is None:
+        return
+    try:
+        _NEG_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _NEG_CACHE_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(dead, ensure_ascii=False, indent=0), encoding="utf-8")
+        os.replace(tmp, _NEG_CACHE_PATH)
+    except OSError as exc:
+        log.warning("巨潮负缓存写盘失败（忽略，不影响回填）: %s", exc)
 
 
 def fetch_industry(code: str) -> str | None:
@@ -81,36 +118,59 @@ def fetch_industry_map(
     让一只退市股把整轮打掉不可接受）。返回字典只含取到值的股票，调用方据此
     与入参代码集合求差即得缺口。
 
+    负缓存：确证「空响应」的代码记入 ``var/cninfo_industry_neg_cache.json``，
+    TTL 内直接跳过不再请求；网络类异常不缓存，照旧重试与告警。
+
     Args:
         codes: 待查代码（6 位）。调用方负责去重。
         workers: 并发数，见 `DEFAULT_WORKERS`。
         progress_every: 每处理这么多只打一条 INFO 进度（0 = 不打）。
     """
+    now = time.time()
+    dead = _load_neg_cache()
+    todo = [c for c in codes if not (c in dead and now - dead[c] < _NEG_TTL_SECONDS)]
+    skipped = len(codes) - len(todo)
+
     out: dict[str, str] = {}
     failed: list[str] = []
+    dead_now: list[str] = []
     done = 0
 
-    def _one(code: str) -> tuple[str, str | None]:
+    def _one(code: str) -> tuple[str, str | None, bool]:
         try:
-            return code, fetch_industry(code)
+            return code, fetch_industry(code), False
         except Exception as exc:  # noqa: BLE001 —— 见 docstring：单只失败不拖垮整轮
             log.warning("巨潮行业取数失败 %s: %s", code, str(exc)[:80])
-            return code, None
+            # 只有「空响应」（巨潮侧确证无概况）才进负缓存；网络类故障照旧重试
+            return code, None, "空响应" in str(exc)
 
-    total = len(codes)
+    total = len(todo)
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         # pool.map 保序且惰性消费，进度是按完成批次推进的
-        for code, industry in pool.map(_one, codes):
+        for code, industry, is_dead in pool.map(_one, todo):
             done += 1
             if industry:
                 out[code] = industry
             else:
                 failed.append(code)
+                if is_dead:
+                    dead_now.append(code)
             if progress_every and done % progress_every == 0:
                 log.info(
                     "巨潮行业进度 %d/%d（成功 %d，未取到 %d）", done, total, len(out), len(failed)
                 )
 
+    if dead_now:
+        for code in dead_now:
+            dead[code] = now
+        _save_neg_cache(dead)
     if failed:
-        log.warning("巨潮行业未取到 %d 只（前 5：%s）", len(failed), failed[:5])
+        log.warning(
+            "巨潮行业未取到 %d 只（负缓存命中 %d，前 5：%s）",
+            len(failed),
+            skipped,
+            failed[:5],
+        )
+    elif skipped:
+        log.info("巨潮行业负缓存跳过 %d 只（TTL 7 天）", skipped)
     return out
