@@ -6,6 +6,28 @@
 
 ## [Unreleased]
 
+### 变更 · 2026-12-08 CPT 退役（方案 C）：停 CPT 全家，情绪只留 emotion-core
+
+- 背景：CPT（Chan_Pattern_Trader）与 emotion-core 同库异票并行 8 个月，owner 决定按方案 C
+  退役 CPT——CPT 侧*所有*服务/采集/看板停止，情绪侧数据链完整保留并把盘中快照接过来。
+- 新增 `src/emotion_core/intraday_collect/`（rules / analysis / probe / store / collectd 五模块）：
+  从 `Chan_Pattern_Trader/intraday/` 逐行移植，写**同一个** `intraday_seal_snapshot` 表
+  （DB/表/列不变 ⇒ 情绪侧 `intraday_watch`、封板/烂板、Lab 全部无需改代码）；
+  与 CPT 对齐的开关 `CPT_INTRADAY_*` 环境变量一个不改（同一套 .env 可回滚）。
+- 接替方式：用户级 `emotion-intraday-collect.{service,timer}`（与 ima-sync 同法，Linger 已开），
+  节奏与 CPT 一致（盘中每 2 分钟 `--once`），不占 90s 超时、日志仍进 `~/logs/intraday-collect.log`。
+- 停用：`deploy/cutover-cpt-retire.sh`（需 root）停 cpt-dashboard / cpt-dashboard-ashare /
+  cpt-intraday-collect / emotion-cpt-web 六个单元，nginx 受管区间换
+  `deploy/nginx/ecpt-retired.conf`（/ecpt/ → 302 /ecpt/emotion/，删 /ecpt/cpt/*），重启门户。
+- 门户：app.py 去 CPT/ECPT 卡片与告警（`/api/status` 不再有 cpt/ecpt 两项），
+  单测同步改为「退役后只留 /ecpt/emotion/」。
+- 自由额度收益：省 288 条/日查询（≈640 元/月）与 CPT DB 膨胀速度（≈3.7GB/年）；
+  回滚只需 `systemctl --user disable --now emotion-intraday-collect.timer` +
+  恢复 CPT 单元 enable 状态（备份见 `/home/ubuntu/logs/cpt-retire-backup/`）。
+- 未做（按 owner 指示延后）：cpt_* 表不删（先留 7 天观察）、/var/www/cpt-dashboard 静态文件不删。
+- 验证：`pytest tests/unit/test_intraday_collect.py -q` 4 passed；空跑一次
+  `rank_size 100 / candidates 40 / sealed 40 / 偏薄`；回滚事务测试无残留。
+
 ### 修复 · 2026-12-05 巨潮行业空响应负缓存（静音 98 只死码的每日告警）
 
 - 事故：`emotion-core-daily` 每天约 100 条 `WARNING 巨潮行业取数失败 <code>: 巨潮公司概况空响应: records=0`。
