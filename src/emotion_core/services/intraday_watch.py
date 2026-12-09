@@ -1,7 +1,8 @@
-"""盘中触发台账：读 CPT 一轮 → 判触发 → 写 `trigger_log`；收盘后 `--settle` 结算。
+"""盘中触发台账：读最新一轮封板快照 → 判触发 → 写 `trigger_log`；收盘后 `--settle` 结算。
 
 **两个半场**
-- `--round`：读 CPT `public.intraday_seal_snapshot` 的**最新一轮**（R93 起 9 列，
+- `--round`：读 `public.intraday_seal_snapshot` 的**最新一轮**（2026-12 起由本仓
+  `emotion-intraday-collect` 采集写入；CPT 已退役）（R93 起 9 列，
   `price/prev_close/is_st/limit_price/bid1_lots` 够本仓判据用），逐票判「封住首板」
   （`algorithms/intraday.seal_hit`：在涨停价 + 昨日非板 + 10:00 前 + 封单 ≥30 万手），
   命中就写一行 `trigger_log`（`ON CONFLICT DO NOTHING`，首次触发为准）。
@@ -10,8 +11,9 @@
 - `--settle`：收盘后把当日触发的「封没封住、次日开盘卖多少钱」补齐。
 
 **为什么是「读一轮」而不是「本仓自己采」**
-ADR 0003 §E2：原始采集归 CPT（它已在跑 `cpt-intraday-collect.timer`），触发判据归本仓。
-两个进程同时采同一批票只会浪费配额、还会给出两份不一致的快照。
+ADR 0003 §E2：原始采集与触发判据分家。CPT 退役后采集归本仓
+`intraday_collect`（`emotion-intraday-collect.timer`，每 2 分钟一轮），
+本单元只读表、只写 `trigger_log`；不自己采原始行情。
 
 **`prev_days` 的取法**：昨日 `derived_bar.cont_days`。缺行（新股/停牌）→ `None`，
 `seal_hit` 对 `None` 判 False —— 不知道昨天是不是板，就不能说今天是首板。

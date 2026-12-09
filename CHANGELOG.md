@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+### 变更 · 2026-12-10 CPT 退役收尾：删表、删单元、清门户
+
+- 数据库：`DROP TABLE` 九个 CPT 表（cpt_run_metric 19.1 万行 /140 MB、cpt_structure_event
+  3.7 万行、cpt_dashboard_run、cpt_signal_event、cpt_track_snapshot、cpt_track、
+  cpt_recommendation、cpt_llm_call、cpt_factor_epoch）；删前逐表 `COPY ... TO STDOUT`
+  导出到 `/home/ubuntu/logs/cpt-tables-dump/`（csv.gz，含 manifest）。`trigger_log`
+  是本仓表，保留。
+- 单元：删除 `/etc/systemd/system/{cpt-dashboard,cpt-dashboard-ashare.{service,timer},
+  cpt-intraday-collect.{service,timer},emotion-cpt-web}` 及其 .bak-* 残留，
+  `daemon-reload` + `reset-failed`（脚本 `scripts/retire-cpt-root-20261210.sh`，root 执行）。
+- 门户：`/var/www/cpt-dashboard` 移到 `/home/ubuntu/cpt-retired-archive-20261210/`；
+  门户镜像删六个单元文件、白名单去 `cpt-`/`emotion-cpt-`、`EC_TRUTH` 真相源移除
+  （Emotion-CPT 仓已整体删除）、README 同步。
+- 注意：`/api/watchlist`、`/api/holding?cpt=1`、`/api/cpt/points` 现恒返回
+  `cpt_available=False`，前端入口仍在——是否摘掉待 owner 拍板。
+
+
 ### 变更 · 2026-12-08 CPT 退役（方案 C）：停 CPT 全家，情绪只留 emotion-core
 
 - 背景：CPT（Chan_Pattern_Trader）与 emotion-core 同库异票并行 8 个月，owner 决定按方案 C
@@ -24,7 +41,7 @@
 - 自由额度收益：省 288 条/日查询（≈640 元/月）与 CPT DB 膨胀速度（≈3.7GB/年）；
   回滚只需 `systemctl --user disable --now emotion-intraday-collect.timer` +
   恢复 CPT 单元 enable 状态（备份见 `/home/ubuntu/logs/cpt-retire-backup/`）。
-- 未做（按 owner 指示延后）：cpt_* 表不删（先留 7 天观察）、/var/www/cpt-dashboard 静态文件不删。
+- 当时延后、12-10 已做完：cpt_* 表删除、/var/www/cpt-dashboard 静态文件归档。
 - 验证：`pytest tests/unit/test_intraday_collect.py -q` 4 passed；空跑一次
   `rank_size 100 / candidates 40 / sealed 40 / 偏薄`；回滚事务测试无残留。
 
