@@ -128,10 +128,11 @@ def test_stock_page_has_sizing_inputs():
     assert "sizing 参数" in html
 
 
-def test_stock_page_has_watchlist_toggle():
+def test_stock_page_hides_retired_cpt_entries():
+    """CPT 退役（2026-12-10）：关注按钮与 CPT 并排结论不再出现在个股页。"""
     html = server.render_dashboard("stock")
-    assert 'id="watchlist-toggle"' in html
-    assert "关注" in html
+    assert 'id="watchlist-toggle"' not in html
+    assert 'id="holding-cpt-box"' not in html
 
 
 def test_stock_page_injects_sizing_defaults():
@@ -142,6 +143,6 @@ def test_stock_page_injects_sizing_defaults():
     assert '"max_position_pct": 30.0' in html
 
 
-def test_stock_page_has_cpt_points_container():
+def test_stock_page_has_no_cpt_points_container():
     html = server.render_dashboard("stock")
-    assert 'id="holding-cpt-points"' in html
+    assert 'id="holding-cpt-points"' not in html

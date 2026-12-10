@@ -238,37 +238,6 @@
         `<span class="muted">${r && r.src ? " · " + esc(r.src) : ""}</span></li>`
       ).join("") || "<li class='muted'>无</li>";
 
-    const cpt = d.cpt || {};
-    const hasCpt = !!(cpt.action || cpt.status);
-    $("holding-cpt-box").style.display = hasCpt ? "block" : "none";
-    $("holding-cpt").textContent = hasCpt ? [
-      cpt.action ? `动作 ${cpt.action}` : "",
-      cpt.status ? `状态 ${cpt.status}` : "",
-      cpt.divergence_status ? `背驰 ${cpt.divergence_status}` : "",
-      (cpt.price_ratio === null || cpt.price_ratio === undefined)
-        ? "复权比 —" : `复权比 ${cpt.price_ratio}`,
-      cpt.note || "",
-    ].filter(Boolean).join(" · ") : "";
-    // CPT 结构化点位（R4 · /api/cpt/points 契约 §9.3）
-    const pts = cpt.points || {};
-    const ptsEl = $("holding-cpt-points");
-    if (ptsEl) {
-      if (hasCpt && (pts.buy_reference || pts.sell_reference || pts.stop_price
-        || pts.target_price || pts.human_text || pts.empty_reason)) {
-        const rows = [];
-        if (pts.buy_reference) rows.push(`<div class="cpt-pt"><span class="cpt-label">买参考</span><span class="cpt-val">${price3(pts.buy_reference)}</span></div>`);
-        if (pts.sell_reference) rows.push(`<div class="cpt-pt"><span class="cpt-label">卖参考</span><span class="cpt-val">${price3(pts.sell_reference)}</span></div>`);
-        if (pts.stop_price) rows.push(`<div class="cpt-pt"><span class="cpt-label">止损</span><span class="cpt-val">${price3(pts.stop_price)}</span></div>`);
-        if (pts.target_price) rows.push(`<div class="cpt-pt"><span class="cpt-label">目标</span><span class="cpt-val">${price3(pts.target_price)}</span></div>`);
-        if (pts.basis) rows.push(`<div class="cpt-pt cpt-pt-full"><span class="cpt-label">口径</span><span class="cpt-val muted">${esc(pts.basis)}</span></div>`);
-        if (pts.human_text) rows.push(`<div class="cpt-pt cpt-pt-full"><span class="cpt-label">人话</span><span class="cpt-val cpt-human">${esc(pts.human_text)}</span></div>`);
-        if (pts.empty_reason) rows.push(`<div class="cpt-pt cpt-pt-full"><span class="cpt-label">原因</span><span class="cpt-val muted">${esc(pts.empty_reason)}</span></div>`);
-        ptsEl.innerHTML = rows.join("");
-      } else {
-        ptsEl.innerHTML = "";
-      }
-    }
-
     $("holding-disclaimer").textContent = d.disclaimer || "";
   }
 
@@ -288,7 +257,7 @@
   // 预填：`position` 表有在仓记录 ⇒ 成本/数量 + 标注来源（docs/17 §9.1）
   async function prefillFromPosition(code) {
     try {
-      const res = await fetch(`${BASE}/api/holding?code=${encodeURIComponent(code)}&cpt=0`);
+      const res = await fetch(`${BASE}/api/holding?code=${encodeURIComponent(code)}`);
       const d = await res.json();
       const h = (d && d.holding) || {};
       if (h.cost === null || h.cost === undefined) return;
@@ -304,7 +273,6 @@
   function bindHoldingForm(initial) {
     const code = (initial && initial.code) || "";
     $("holding-card").style.display = "block";
-    bindWatchlistToggle(code);
     if (!holdingBound) {
       holdingBound = true;
       $("holding-calc").addEventListener("click", () => analyzeHolding(holdingCode));
@@ -323,69 +291,6 @@
     $("holding-source").textContent = saved.cost ? "（上次输入）" : "";
     $("holding-hint").textContent = saved.cost ? HOLD_READY_HINT : HOLD_EMPTY_HINT;
     if (!saved.cost && code) prefillFromPosition(code);
-  }
-
-  // ── 关注列表（R4 · POST /api/watchlist）──────────────────────────────────
-  let watchlistTracked = null;   // null = 未知；true/false = 已知状态
-
-  async function refreshWatchlistToggle(code) {
-    const btn = $("watchlist-toggle");
-    if (!btn || !code) return;
-    try {
-      const res = await fetch(`${BASE}/api/watchlist?code=${encodeURIComponent(code)}&_t=${Date.now()}`);
-      const d = await res.json();
-      watchlistTracked = !!(d && d.tracked);
-    } catch (err) {
-      watchlistTracked = null;
-    }
-    renderWatchlistToggle(code, btn);
-  }
-
-  function renderWatchlistToggle(code, btn) {
-    if (!code) {
-      btn.style.display = "none";
-      return;
-    }
-    btn.style.display = "inline-block";
-    const tracked = watchlistTracked === true;
-    btn.textContent = tracked ? "★ 已关注" : "☆ 关注";
-    btn.classList.toggle("active", tracked);
-    btn.dataset.tracked = String(tracked);
-  }
-
-  async function toggleWatchlist(code) {
-    const btn = $("watchlist-toggle");
-    if (!code || !btn) return;
-    const tracked = watchlistTracked === true;
-    const action = tracked ? "remove" : "add";
-    btn.disabled = true;
-    btn.textContent = tracked ? "移除中…" : "添加中…";
-    try {
-      const res = await fetch(`${BASE}/api/watchlist`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: action, code: code }),
-      });
-      if (res.ok) {
-        watchlistTracked = !tracked;
-      } else {
-        const d = await res.json().catch(() => ({}));
-        alert(`操作失败：${(d && d.error) || res.statusText}`);
-      }
-    } catch (err) {
-      alert(`请求失败：${err}`);
-    }
-    renderWatchlistToggle(code, btn);
-    btn.disabled = false;
-  }
-
-  function bindWatchlistToggle(code) {
-    const btn = $("watchlist-toggle");
-    if (btn && !btn.dataset.bound) {
-      btn.dataset.bound = "1";
-      btn.addEventListener("click", () => toggleWatchlist(holdingCode));
-    }
-    if (code) refreshWatchlistToggle(code);
   }
 
   function renderBuyPoint(bp) {

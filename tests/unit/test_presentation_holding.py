@@ -205,27 +205,12 @@ class TestHoldingsPayload:
 
 
 class TestRouteWiring:
-    """持仓 / CPT 点位 / 关注列表四条分支必须真的挂在 `DashboardHandler` 上。"""
+    """持仓两条分支必须真的挂在 `DashboardHandler` 上（CPT 点位/关注列表已随退役下线）。"""
 
     def test_do_get_dispatches_both_paths(self):
         src = inspect.getsource(server.DashboardHandler.do_GET)
         assert '"/api/holding"' in src and "holding_payload(parsed)" in src
         assert '"/api/holdings"' in src and "holdings_payload(parsed)" in src
-
-    def test_do_get_dispatches_cpt_points(self):
-        """R4：`/api/cpt/points` 必须挂在 do_GET 上。"""
-        src = inspect.getsource(server.DashboardHandler.do_GET)
-        assert '"/api/cpt/points"' in src and "cpt_points_payload(parsed)" in src
-
-    def test_do_get_dispatches_watchlist(self):
-        """R4：`/api/watchlist` GET 必须挂在 do_GET 上。"""
-        src = inspect.getsource(server.DashboardHandler.do_GET)
-        assert '"/api/watchlist"' in src and "watchlist_payload(parsed)" in src
-
-    def test_do_post_dispatches_watchlist(self):
-        """R4：`/api/watchlist` POST 必须挂在 do_POST 上。"""
-        src = inspect.getsource(server.DashboardHandler.do_POST)
-        assert '"/api/watchlist"' in src and "_handle_watchlist_post(self)" in src
 
     def test_branches_precede_the_api_fallback(self):
         src = inspect.getsource(server.DashboardHandler.do_GET)
@@ -245,7 +230,7 @@ class TestRouteWiring:
         assert src.count("self._handle_status()") == 1
 
 
-# ─────────────────────── R4 参数化 + 关注列表 + CPT 点位 ───────────────────────
+# ─────────────────────── R4 参数化 ───────────────────────
 
 
 class TestOptPct:
@@ -324,157 +309,8 @@ class TestHoldingPayloadSizingParams:
         assert seen["cpt_user"] == "alice"
 
 
-class TestCptPointsPayload:
-    """`cpt_points_payload`：CPT 参考买卖点（恒只读）。"""
-
-    def test_cpt_available(self, monkeypatch):
-        snap = {
-            "overlays": {
-                "bis": [{"direction": -1, "low": 16.0}],
-                "zhongshus": [{"low": 15.5, "high": 27.0}],
-                "fractals": [],
-                "trend_types": [],
-            },
-            "data_quality": {"severity": "ok"},
-            "signal": {},
-            "runtime": {},
-            "config": {},
-        }
-        rec = {
-            "available": True,
-            "action": "watch",
-            "price_ratio": 1.061,
-            "signal_type": "first_buy",
-            "divergence_status": None,
-            "headline": "结构位参考",
-            "reason": "中枢下沿",
-            "status": "ok",
-            "action_label": "观望",
-            "disclaimer": "test",
-        }
-        advice = {"suggested_points": {"buy_reference": 15.0}, "human_text": "近低关注"}
-        import emotion_core.services.cpt_client as cpt_mod
-
-        monkeypatch.setattr(cpt_mod, "fetch_snapshot", lambda code, **kw: snap)
-        monkeypatch.setattr(cpt_mod, "fetch_recommendation", lambda code, **kw: rec)
-        monkeypatch.setattr(cpt_mod, "price_ratio_of", lambda r: 1.061)
-        monkeypatch.setattr(cpt_mod, "snapshot_overlays", lambda s: s["overlays"])
-        monkeypatch.setattr(cpt_mod, "data_quality_note", lambda s: None)
-        monkeypatch.setattr(cpt_mod, "track_advice", lambda code, **kw: advice)
-        monkeypatch.setattr(cpt_mod, "points_view", lambda a: a.get("suggested_points"))
-        monkeypatch.setattr(cpt_mod, "human_text", lambda a: a.get("human_text"))
-        parsed = urlparse("/api/cpt/points?code=601811")
-        body, status = server.cpt_points_payload(parsed)
-        assert status == 200 and body["ok"] is True
-        assert body["cpt_available"] is True
-        # 2026-10-23 口径收敛：结构位取整统一到 **2 位**（``PRICE_ROUND_DIGITS``）。
-        # —— A 股价格最小变动单位就是 0.01 元，3 位小数是伪精度；
-        # 此前 emotion 侧取 3 位、CPT 侧取 2 位 ⇒ 同一只票两个系统印出的
-        # 买/卖点价不一致（实测 36 个价里 29 个不同，最大差 0.005 元）。
-        from emotion_cpt.contracts.pricing import PRICE_ROUND_DIGITS
-
-        assert body["levels"]["buy_reference"] == round(14.901, PRICE_ROUND_DIGITS)
-        assert body["human_text"] == "近低关注"
-
-    def test_cpt_unavailable(self, monkeypatch):
-        import emotion_core.services.cpt_client as cpt_mod
-
-        monkeypatch.setattr(cpt_mod, "fetch_snapshot", lambda code, **kw: None)
-        body, status = server.cpt_points_payload(urlparse("/api/cpt/points?code=601811"))
-        assert status == 200 and body["ok"] is True
-        assert body["cpt_available"] is False
-
-    def test_invalid_param_400(self, monkeypatch):
-        import emotion_core.services.cpt_client as cpt_mod
-
-        monkeypatch.setattr(cpt_mod, "fetch_snapshot", lambda code, **kw: None)
-        body, status = server.cpt_points_payload(urlparse("/api/cpt/points?"))
-        assert status == 400 and body["ok"] is False
-
-
-class TestWatchlistPayload:
-    """`watchlist_payload`：关注列表（恒只读）。"""
-
-    def test_success(self, monkeypatch):
-        items = [{"code": "601811", "name": "新华文轩", "note": ""}]
-        import emotion_core.services.watchlist_service as wl_mod
-
-        monkeypatch.setattr(wl_mod, "list_codes", lambda user: (items, True))
-        body, status = server.watchlist_payload(urlparse("/api/watchlist"))
-        assert status == 200 and body["ok"] is True
-        assert body["count"] == 1 and body["cpt_available"] is True
-
-    def test_cpt_unavailable(self, monkeypatch):
-        import emotion_core.services.watchlist_service as wl_mod
-
-        monkeypatch.setattr(wl_mod, "list_codes", lambda user: ([], False))
-        body, status = server.watchlist_payload(urlparse("/api/watchlist"))
-        assert status == 200 and body["ok"] is True
-        assert body["count"] == 0 and body["cpt_available"] is False
-
-
-class TestWatchlistPost:
-    """`_handle_watchlist_post`：add / remove / restore（R4，docs/18 §7.5）。"""
-
-    def _handler(self, path, body=b"", content_length=None):
-        """构造一个伪 handler 供 `_handle_watchlist_post` 调用。"""
-        from unittest.mock import MagicMock
-
-        h = MagicMock()
-        h.headers = {"Content-Length": content_length if content_length is not None else len(body)}
-        h.rfile = MagicMock()
-        h.rfile.read.return_value = body
-        h.path = path
-        return h
-
-    def test_add(self, monkeypatch):
-        import emotion_core.services.watchlist_service as wl_mod
-
-        monkeypatch.setattr(wl_mod, "add", lambda code, user="default", note="": (True, "ok"))
-        payload, status = server._handle_watchlist_post(
-            self._handler("/api/watchlist", b'{"action":"add","code":"601811"}')
-        )
-        assert status == 200 and payload["ok"] is True
-
-    def test_remove(self, monkeypatch):
-        import emotion_core.services.watchlist_service as wl_mod
-
-        monkeypatch.setattr(wl_mod, "remove", lambda code, user="default": (True, "ok"))
-        payload, status = server._handle_watchlist_post(
-            self._handler("/api/watchlist", b'{"action":"remove","code":"601811"}')
-        )
-        assert status == 200
-
-    def test_restore(self, monkeypatch):
-        import emotion_core.services.watchlist_service as wl_mod
-
-        monkeypatch.setattr(wl_mod, "restore", lambda code, user="default": (True, "ok"))
-        payload, status = server._handle_watchlist_post(
-            self._handler("/api/watchlist", b'{"action":"restore","code":"601811"}')
-        )
-        assert status == 200
-
-    def test_invalid_action_400(self):
-        payload, status = server._handle_watchlist_post(
-            self._handler("/api/watchlist", b'{"action":"frobnicate","code":"601811"}')
-        )
-        assert status == 400 and payload["ok"] is False
-
-    def test_bad_json_400(self):
-        payload, status = server._handle_watchlist_post(
-            self._handler("/api/watchlist", b"not json")
-        )
-        assert status == 400
-
-    def test_body_too_large_413(self):
-        payload, status = server._handle_watchlist_post(
-            self._handler("/api/watchlist", b"x" * 5000, content_length=5000)
-        )
-        assert status == 413
-
-
 def _referenced_assets() -> set[str]:
-    """模板里 `{{ base_path }}/static/<name>` 引用到的静态资产名。"""
+    """模板里 `/static/<name>` 引用到的静态资产名。"""
     root = Path(server.__file__).parent
     names: set[str] = set()
     for tpl in (root / "templates").glob("*.html"):

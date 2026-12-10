@@ -255,81 +255,6 @@ def holdings_payload(parsed) -> tuple[dict, int]:
     }, 200
 
 
-def watchlist_payload(parsed) -> tuple[dict, int]:
-    """`GET /api/watchlist`：当前用户的关注列表。
-
-    恒只读；CPT 不可达 → `ok=True, items=[], cpt_available=False`。
-    """
-    from emotion_core.services import watchlist_service
-
-    try:
-        items, available = watchlist_service.list_codes(user=_opt_user(parsed))
-    except Exception as exc:
-        log.exception("watchlist list failed")
-        return {"ok": False, "error": str(exc)}, 500
-    return {"ok": True, "items": items, "cpt_available": available, "count": len(items)}, 200
-
-
-def cpt_points_payload(parsed) -> tuple[dict, int]:
-    """`GET /api/cpt/points`：单标的 CPT 参考买卖点（恒只读）。
-
-    仅暴露 CPT 侧的结构位 + 人话；不做数量/动作决策（那是 /api/holding 的事）。
-    参数非法 → 400；CPT 不可达 → `ok=False, cpt_available=False`。
-    """
-    from emotion_core.algorithms import levels as levels_mod
-    from emotion_core.services import cpt_client
-
-    try:
-        code = _query_arg(parsed, "code").strip()
-        if not code:
-            return {"ok": False, "error": "参数 code 必填"}, 400
-        ensure_raw = _query_arg(parsed, "ensure_factors").strip().lower()
-        ensure_factors = ensure_raw in ("1", "true")
-        user = _opt_user(parsed)
-        timeout = cpt_client.CPT_ENSURE_TIMEOUT if ensure_factors else cpt_client.CPT_TIMEOUT
-        snap = cpt_client.fetch_snapshot(
-            code, timeout=timeout, ensure_factors=True if ensure_factors else None, user=user
-        )
-        if snap is None:
-            return {"ok": True, "cpt_available": False, "code": code}, 200
-        recommendation = cpt_client.fetch_recommendation(code, user=user)
-        if recommendation is None:
-            return {"ok": True, "cpt_available": True, "code": code}, 200
-        price_ratio = cpt_client.price_ratio_of(recommendation)
-        overlays = cpt_client.snapshot_overlays(snap)
-        lv = levels_mod.structure_levels(overlays, price_ratio, close=None) if overlays else None
-        advice = cpt_client.track_advice(code, user=user)
-        return {
-            "ok": True,
-            "cpt_available": True,
-            "code": code,
-            "data_quality": cpt_client.data_quality_note(snap),
-            "price_ratio": price_ratio,
-            "levels": {
-                "buy_reference": lv.buy_reference if lv else None,
-                "sell_reference": lv.sell_reference if lv else None,
-                "stop_price": lv.stop_price if lv else None,
-                "target_price": lv.target_price if lv else None,
-                "basis": lv.basis if lv else None,
-                "detail": lv.detail if lv else None,
-            }
-            if lv
-            else None,
-            "action": recommendation.get("action"),
-            "signal_type": recommendation.get("signal_type"),
-            "divergence_status": recommendation.get("divergence_status"),
-            "points": cpt_client.points_view(advice),
-            "human_text": cpt_client.human_text(advice),
-            "headline": recommendation.get("headline"),
-            "reason": recommendation.get("reason"),
-        }, 200
-    except ValueError as exc:
-        return {"ok": False, "error": str(exc)}, 400
-    except Exception as exc:
-        log.exception("cpt_points failed")
-        return {"ok": False, "error": str(exc)}, 500
-
-
 def _read_post_body(handler, max_bytes: int) -> tuple[bytes | None, int]:
     """安全读取 POST 请求体。
 
@@ -347,38 +272,6 @@ def _read_post_body(handler, max_bytes: int) -> tuple[bytes | None, int]:
     if content_length > max_bytes:
         return None, 413
     return (handler.rfile.read(content_length) if content_length > 0 else b"{}"), 200
-
-
-def _handle_watchlist_post(handler) -> tuple[dict, int] | None:
-    """`POST /api/watchlist`：add / remove / restore。
-
-    body ≤4 KiB；JSON 解析失败 → 400。返回 None 表示不是 watchlist 路由。
-    """
-    from emotion_core.services import watchlist_service
-
-    body, status = _read_post_body(handler, 4096)
-    if body is None:
-        return {"ok": False, "error": "请求体过大或 Content-Length 非法"}, status
-    raw = body
-    try:
-        body = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return {"ok": False, "error": "请求体不是合法 JSON"}, 400
-    if not isinstance(body, dict):
-        return {"ok": False, "error": "请求体需要是 JSON 对象"}, 400
-    action = body.get("action", "").strip().lower()
-    code = (body.get("code") or "").strip()
-    note = body.get("note") or ""
-    user = body.get("user") or "default"
-    if action == "add":
-        ok, msg = watchlist_service.add(code, user=user, note=note)
-    elif action == "remove":
-        ok, msg = watchlist_service.remove(code, user=user)
-    elif action == "restore":
-        ok, msg = watchlist_service.restore(code, user=user)
-    else:
-        return {"ok": False, "error": f"不支持的 action={action!r}（add/remove/restore）"}, 400
-    return {"ok": ok, "message": msg}, 200 if ok else 409
 
 
 def _render_template(template_name: str, **context) -> str:
@@ -820,16 +713,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(*holdings_payload(parsed))
             return
 
-        # CPT 参考买卖点（R4，docs/18 §7.5）：恒只读
-        if parsed.path == "/api/cpt/points":
-            self._send_json(*cpt_points_payload(parsed))
-            return
-
-        # 关注列表（R4，docs/18 §7.5）：GET 恒只读
-        if parsed.path == "/api/watchlist":
-            self._send_json(*watchlist_payload(parsed))
-            return
-
         # Trade API (LKL-Trade 决策/结果交换)
         if parsed.path == "/api/trade/decisions":
             payload, status = trade_api.handle_trade_decisions(parsed.query)
@@ -914,11 +797,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "invalid or too large Content-Length"}, status)
                 return
             payload, status = trade_api.handle_trade_results_post(body)
-            self._send_json(payload, status)
-            return
-
-        if parsed.path == "/api/watchlist":
-            payload, status = _handle_watchlist_post(self)
             self._send_json(payload, status)
             return
 

@@ -25,7 +25,7 @@ R4 关注列表扩展见 `docs/18-情绪+缠论整合-功能与代码设计.md` 
   落 `cpt_recommendation`。本模块**只在需要 `price_ratio` 时才调它**，并由
   `holding_service` 暴露开关关闭（§8.2 `CPT_RECOMMENDATION_ENABLED`）。
 - `POST /api/dashboard/track/add|remove|restore`：**写 `cpt_track`**。必须由调用方
-  （`watchlist_service`）校验后再调；`holding_service` 不调这些。
+  （CPT 退役后这些面已无 UI 入口）。
   ⚠️ **R66 更正**：本模块自 S1 起把这些写操作发到**裸路径** `POST /api/dashboard/track`
   + body `{"action": "add"}` —— 线上实测该路径 **405 method_not_allowed**（CPT 的
   `_handle_track_post` 只认 `/add` `/remove` `/restore` 三条字面量，从不读 `action`），
@@ -62,7 +62,7 @@ _RECOMMENDATION_PATH: Final = "/api/dashboard/a-share/recommendation"
 #: `overlays` 的四个数组，全空即视为无结构数据（§4.3）。
 _OVERLAY_KEYS: Final = ("fractals", "bis", "zhongshus", "trend_types")
 
-_FALSEY: Final = {"0", "false", "no", "off"}
+_TRUEY: Final = {"1", "yes", "true", "on"}
 
 #: CPT 关注列表（R4 真源，N1 定案）。
 _TRACK_PREFIX: Final = "/api/dashboard/track"
@@ -110,17 +110,21 @@ __all__ = (
 
 
 def cpt_enabled() -> bool:
-    """总开关：环境变量 `CPT_ENABLED=0/false/no/off` → 全关；未设或其它值 → 开。"""
-    return os.environ.get("CPT_ENABLED", "").strip().lower() not in _FALSEY
+    """总开关：**默认关**（CPT 2026-12 退役）；只有显式 ``CPT_ENABLED=1/yes/true/on`` 才开。
+
+    ⚠️ 2026-12-10 反转默认值：原先「未设 = 开」，CPT 下线后每次 /api/holding 都会
+    先空等 3s 超时再降级；现在默认关，回滚 CPT 时把环境变量设回 1 即可。
+    """
+    return os.environ.get("CPT_ENABLED", "").strip().lower() in _TRUEY
 
 
 def recommendation_enabled() -> bool:
     """`recommendation` 端点开关（它会写 `cpt_recommendation`，见模块 docstring）。
 
-    `CPT_RECOMMENDATION_ENABLED=0/false/no/off` → 不调它；此时拿不到 `price_ratio`，
-    结构位自然降级为百分比兜底（§6.2）。
+    默认关（CPT 退役）；`CPT_RECOMMENDATION_ENABLED=1/yes/true/on` 才调。
+    不调时拿不到 `price_ratio`，结构位降级为百分比兜底（§6.2）。
     """
-    return os.environ.get("CPT_RECOMMENDATION_ENABLED", "").strip().lower() not in _FALSEY
+    return os.environ.get("CPT_RECOMMENDATION_ENABLED", "").strip().lower() in _TRUEY
 
 
 def _norm_code(code: Any) -> str | None:

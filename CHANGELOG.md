@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 变更 · 2026-12-10 情绪面板去 CPT 入口 + 调用侧默认关
+
+- 前端：个股页删除「☆ 关注」按钮与「CPT 并排结论」折叠块（`stock.html` / `stock.js`）。
+- 后端：删除 `/api/watchlist`（GET/POST）、`/api/cpt/points` 两组路由与
+  `watchlist_service.py`（其唯一真源是 CPT `cpt_track`，表已删）；相关测试同步删除。
+- `cpt_client.cpt_enabled()` / `recommendation_enabled()` **默认改为关**（2026-12 退役），
+  只有显式 `CPT_ENABLED=1` / `CPT_RECOMMENDATION_ENABLED=1` 才开（回滚用）；
+  避免 `/api/holding` 每票空等 3s 超时再走百分比兜底。
+- 单测：`tests/unit` 2356 passed（1 skip：CPT 仓不在本机）。
+
 ### 变更 · 2026-12-10 CPT 退役收尾：删表、删单元、清门户
 
 - 数据库：`DROP TABLE` 九个 CPT 表（cpt_run_metric 19.1 万行 /140 MB、cpt_structure_event

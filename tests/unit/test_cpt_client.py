@@ -44,28 +44,35 @@ def _patch_urlopen(monkeypatch, payload: bytes):
 
 
 class TestSwitches:
-    @pytest.mark.parametrize("val", ["", "1", "yes", "true", "on", "TRUE"])
+    """CPT 2026-12 退役后：总开关**默认关**，显式置 1 才开（回滚用）。"""
+
+    @pytest.mark.parametrize("val", ["1", "yes", "true", "on", "TRUE"])
     def test_cpt_enabled_on(self, monkeypatch, val):
         monkeypatch.setenv("CPT_ENABLED", val)
         assert cc.cpt_enabled() is True
 
-    @pytest.mark.parametrize("val", ["0", "false", "no", "off", " FALSE "])
+    @pytest.mark.parametrize("val", ["", "0", "false", "no", "off", " FALSE "])
     def test_cpt_enabled_off(self, monkeypatch, val):
         monkeypatch.setenv("CPT_ENABLED", val)
         assert cc.cpt_enabled() is False
 
-    def test_cpt_enabled_unset(self, monkeypatch):
+    def test_cpt_enabled_unset_is_off(self, monkeypatch):
         monkeypatch.delenv("CPT_ENABLED", raising=False)
-        assert cc.cpt_enabled() is True
+        assert cc.cpt_enabled() is False
 
-    @pytest.mark.parametrize("val", ["0", "no", "off", "false"])
+    @pytest.mark.parametrize("val", ["1", "yes", "true", "on"])
+    def test_recommendation_enabled_on(self, monkeypatch, val):
+        monkeypatch.setenv("CPT_RECOMMENDATION_ENABLED", val)
+        assert cc.recommendation_enabled() is True
+
+    @pytest.mark.parametrize("val", ["", "0", "no", "off", "false"])
     def test_recommendation_enabled_off(self, monkeypatch, val):
         monkeypatch.setenv("CPT_RECOMMENDATION_ENABLED", val)
         assert cc.recommendation_enabled() is False
 
-    def test_recommendation_enabled_default_on(self, monkeypatch):
+    def test_recommendation_enabled_default_off(self, monkeypatch):
         monkeypatch.delenv("CPT_RECOMMENDATION_ENABLED", raising=False)
-        assert cc.recommendation_enabled() is True
+        assert cc.recommendation_enabled() is False
 
 
 class TestNormCode:
