@@ -105,8 +105,11 @@ def main(argv: list[str] | None = None) -> int:
     for direction in directions:
         days = target_dates(start, end, direction, redo=args.redo,
                             max_retries=args.max_retries)
-        days.sort(reverse=not args.oldest_first)
         runs.extend((d, direction) for d in days)
+    # 按日期交错排列（默认最新日期优先），避免单方向历史回填吃光额度导致另一方向最新日滞后
+    runs.sort(key=lambda item: (item[0], directions.index(item[1])))
+    if not args.oldest_first:
+        runs.sort(key=lambda item: item[0], reverse=True)
 
     print(f"窗口 {start} → {end}｜方向 {directions}｜待办 {len(runs)} 个 (日期,方向)"
           f"｜预算 {args.max_calls} 次调用")

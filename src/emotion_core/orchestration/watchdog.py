@@ -68,6 +68,14 @@ def main() -> None:
     if args.ack:
         ids = [int(x) for x in args.ack.split(",") if x.strip()]
         print(f"已确认 {alerts.ack(ids)} 条：{ids}")
+        remaining = [a for a in alerts.pending(200) if a["source"] == "health"]
+        if not remaining:
+            import subprocess
+            subprocess.run(
+                ["systemctl", "reset-failed", "emotion-core-watchdog.service"],
+                check=False,
+                capture_output=True,
+            )
         return
 
     if args.list:

@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### 修复与增强 · 2026-12-13 Wind 对账调度、Watchdog 自愈与向量/决策模型接入
+
+- **Wind 对账调度**：修复 `scripts/backfill_limit_state_wind.py` 按方向先跑完所有 `up` 再跑 `down` 导致每日 40 次额度被历史回填吃光、最新交易日滞后的问题；改为按日期交错排序（默认最新日期优先）。
+- **Watchdog 自愈**：`src/emotion_core/orchestration/watchdog.py` 在 `--ack` 确认出队且无剩余 `health` 断档时，自动执行 `systemctl reset-failed emotion-core-watchdog.service`。
+- **口径唯一性**：移除 `src/emotion_core/intraday_collect/rules.py` 中重复定义的 `limit_up_price`，改为复用 `emotion_cpt.structure.price.limit_up_price`（`tests/caliber/test_price_unique_impl.py` 6 passed）。
+- **LLM 扩展**：新增 `src/emotion_core/llm/vector.py`（`EmbeddingClient`、`cosine_similarity`、`top_k_similar`）与 `src/emotion_core/llm/decision.py`（`DecisionClient`、`DecisionAssessment`），未配置环境变量时抛出 `LLMNotEnabledError` 静默降级；新增单测 `tests/unit/test_llm_vector_decision.py`（2 passed）。
+
 ### 变更 · 2026-12-10 情绪面板去 CPT 入口 + 调用侧默认关
 
 - 前端：个股页删除「☆ 关注」按钮与「CPT 并排结论」折叠块（`stock.html` / `stock.js`）。

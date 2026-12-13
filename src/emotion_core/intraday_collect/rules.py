@@ -179,18 +179,7 @@ def board_pct_limit(code: str, *, name: str | None = None) -> float:
     return BOARD_PCT_MAIN
 
 
-def limit_up_price(code: str, pre_close: float, *, name: str | None = None) -> float | None:
-    """涨停价，四舍五入到分。
-
-    Returns:
-        涨停价；``pre_close <= 0`` / 缺失时返回 ``None``（停牌或无昨收，
-        **不拍一个数**）。
-    """
-    if pre_close is None or pre_close <= 0:
-        return None
-    pct = Decimal(str(board_pct_limit(code, name=name))) / Decimal(100)
-    raw = Decimal(str(pre_close)) * (Decimal(1) + pct)
-    return float(raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+from emotion_cpt.structure.price import limit_up_price
 
 
 def is_at_limit_up(
