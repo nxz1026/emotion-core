@@ -5,13 +5,15 @@
 - 不复权（emotion-core 不复权体系）
 - 配额纪律：导入/构造不发请求；每次调用追加台账行
 
-CLI 路径：``/home/ubuntu/.agents/skills/wind-mcp-skill/scripts/cli.mjs``
+CLI 路径：技能目录下的 ``scripts/cli.mjs``（候选探测，见 ``_CLI_CANDIDATES``；
+可用 ``EMOTION_WIND_CLI`` 覆盖）
 API Key：``~/.wind-aifinmarket/config`` 的 ``WIND_API_KEY=xxx``
 """
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -20,7 +22,32 @@ from datetime import datetime, timezone  # noqa: F401 — kept for future timest
 from pathlib import Path
 from typing import Any, Final
 
-DEFAULT_CLI_SCRIPT: Final[Path] = Path("/home/ubuntu/.agents/skills/wind-mcp-skill/scripts/cli.mjs")
+#: Wind 技能 CLI 的**候选**路径（按顺序取第一个存在的）。
+#:
+#: ⚠️ 2026-12-08 起 DSH 把技能收进懒工具箱，`~/.agents/skills/` 整个消失、脚本搬到
+#: `~/.dsh/lazy-toolbox/skills/`。路径写死的结果：2026-12-08~12-13 每天 40 次调用
+#: 全部挂在 `wind_cli_missing`，而回补脚本按设计恒退 0 ⇒ 外部唯一可见的症状是
+#: `ref_limit_state_run` 停在 12-07，直到 watchdog 第 3 个交易日才翻红。
+#: 改为候选探测 + `EMOTION_WIND_CLI` 覆盖：技能再搬家只需改这张表或设环境变量。
+_CLI_CANDIDATES: Final[tuple[Path, ...]] = (
+    Path("/home/ubuntu/.dsh/lazy-toolbox/skills/wind-mcp-skill/scripts/cli.mjs"),
+    Path("/home/ubuntu/.agents/skills/wind-mcp-skill/scripts/cli.mjs"),
+)
+_CLI_ENV = "EMOTION_WIND_CLI"
+
+
+def _resolve_cli_script() -> Path:
+    """``EMOTION_WIND_CLI`` → 候选里第一个存在的文件；都不存在时返回首个候选（供报错定位）。"""
+    override = os.environ.get(_CLI_ENV, "").strip()
+    if override:
+        return Path(override).expanduser()
+    for candidate in _CLI_CANDIDATES:
+        if candidate.is_file():
+            return candidate
+    return _CLI_CANDIDATES[0]
+
+
+DEFAULT_CLI_SCRIPT: Final[Path] = _resolve_cli_script()
 DEFAULT_CONFIG_PATH: Final[Path] = Path("~/.wind-aifinmarket/config").expanduser()
 DEFAULT_TIMEOUT_SECONDS: Final[float] = 90.0
 
