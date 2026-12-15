@@ -294,6 +294,8 @@ DDL: dict[str, str] = {
             rolled         boolean,
             ret_pct        numeric(8,3),
             settled_at     timestamp,
+            seal_to_vol_ratio numeric(8,4),
+            reopen_after_trigger boolean,
             PRIMARY KEY (date, code)
         )""",
     "strategy_signal": """

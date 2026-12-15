@@ -732,6 +732,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # `/api/status`，见其 `EMOTION_CORE + "api/status"`）。
             self._handle_status()
             return
+        if parsed.path == "/api/trigger/stats":
+            from emotion_core.services.trigger_stats import compute_trigger_stats
+
+            d_str = _query_arg(parsed, "date")
+            as_of = date.fromisoformat(d_str) if d_str else None
+            self._send_json({"ok": True, "stats": compute_trigger_stats(as_of=as_of)})
+            return
+        if parsed.path == "/api/feedback/weekly":
+            from emotion_core.services.feedback_service import weekly_comparison
+
+            days_raw = _query_arg(parsed, "days")
+            days = int(days_raw) if days_raw and days_raw.isdigit() else 7
+            self._send_json({"ok": True, "weekly": weekly_comparison(days=days)})
+            return
 
         if parsed.path.startswith("/api/"):
             # 未识别的 API 路径一律 404。**不要退化成 status 兜底**：那会让拼错的
@@ -798,6 +812,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             payload, status = trade_api.handle_trade_results_post(body)
             self._send_json(payload, status)
+            return
+
+        if parsed.path == "/api/feedback/trade":
+            from emotion_core.services.feedback_service import record_trade_feedback
+            from emotion_core.utils.dates import today_sh
+
+            body, status = _read_post_body(self, trade_api.MAX_BODY_BYTES)
+            if body is None:
+                self._send_json({"ok": False, "error": "invalid body"}, status)
+                return
+            try:
+                data = json.loads(body.decode("utf-8"))
+                for_d = (
+                    date.fromisoformat(data["for_date"]) if data.get("for_date") else today_sh()
+                )
+                res = record_trade_feedback(
+                    for_date=for_d,
+                    code=str(data.get("code", "")),
+                    decision=str(data.get("decision", "")),
+                    source_type=str(data.get("source_type", "mainline")),
+                    fill_price=data.get("fill_price"),
+                    shares=data.get("shares"),
+                    skip_reason=str(data.get("skip_reason", "")),
+                    note=str(data.get("note", "")),
+                    user_name=str(data.get("user_name", "owner")),
+                )
+                self._send_json(res, 200)
+            except (ValueError, KeyError, TypeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
             return
 
         self.send_response(404)

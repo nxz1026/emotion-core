@@ -594,6 +594,11 @@ def _sec_overview(d: dict) -> str:
             )
         )
         lines.append(_delta_of(s.get("dragon_env"), p.get("dragon_env"), "生态评级"))
+    from emotion_core.services.trigger_stats import safe_trigger_card_md
+
+    trig_card = safe_trigger_card_md(as_of=d.get("date"))
+    if trig_card:
+        lines.extend(["", trig_card])
     return "\n".join(lines) + "\n"
 
 
