@@ -22,10 +22,10 @@
   - 向量模型：新增 `services/similar_day_service.py`（PIT 相似情绪日检索，表 `market_day_embedding`）与 `algorithms/theme_cluster.py`（题材语义/成员重叠去重）；
   - 决策模型：新增 `services/trigger_risk_shadow.py`（盘中首板 ex-ante 炸板风控影子模式，表 `trigger_assessment`，兼周度归因与告警自诊断）及 `services/strategy/runner.py` 本地决策模型后端开关（`EC_STRATEGY_USE_LOCAL_DECISION=1`）。
 - **系统退役收尾（`dd66067`）**：历史策略 JSON 迁入 `var/strategy_reports/`，`utils/config.py` 默认路径脱钩已备份删除的 `/home/ubuntu/DSH/longkonglong/`。
-- **Web 界面极简风与功能分区重构（`c2371e7` / `8c0fa7e`）**：
-  - 全局切换为暖白翡翠绿极简体系（与 `/portal/` 同源），全站数字等宽对齐，顶栏收口为 **复盘 / 策略 / 个股 / 推演** 4 大业务区，原两行快照日期条收进顶栏紧凑日期胶囊与下拉日历抽屉；
-  - 首页改为顶部市场体温 Hero + 7:5 双栏复盘工作台（左：观察名单/快速诊断/最高板梯队；右：Owner 层盘中首板实证进度条 + 近 7 日个人交易反馈三列对比与快捷录入）；
-  - 策略页首屏嵌入 Lab 15 策略双口径绩效榜（新增 `/api/lab/strategies`），点击策略行联动过滤当日信号；原逻辑层与算法层合并进「推演」子 Tab。
+- **Web 界面 Modern Quant Editorial 全面重设计（`c2371e7` / `8c0fa7e` / `b55b141`）**：
+  - 全局切换为暖白翡翠绿现代量化编辑部风（`1320px` 宽屏舒展容器、全站等宽数字），顶栏收口为 **复盘 / 策略 / 个股 / 推演** 4 大业务区与紧凑日期胶囊抽屉；
+  - 首页改为无框杂志级 Masthead（含 `/` 快捷键 Spotlight 搜股条）+ 全宽 5 列精密指标带（彻底消除拉伸挤压）+ 弹性主舞台与固定 `380px` 右侧 Owner 实验室边栏（内置 SVG 分月收益柱状图、封住率 vs 71% 盈亏线仪表条、近 7 日反馈闭环卡）；最高板梯队升级为连板高度色胶囊与振幅微条；
+  - 策略页首屏嵌入 4 项总览 KPI + 红正绿负双向柱状图（Diverging Bar）Lab 绩效榜（新增 `/api/lab/strategies`），点击策略行联动过滤并支持 `BUY/WATCH/PASS` 快捷胶囊；个股页改为居中聚焦 Spotlight 搜索抬头；原逻辑/算法层收归「推演」子 Tab。
 
 ### 修复与增强 · 2026-12-13 Wind 对账调度、Watchdog 自愈与向量/决策模型接入
 
