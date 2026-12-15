@@ -107,7 +107,7 @@ class Config:
     STRATEGY_HOT_N: int = int(os.environ.get("EC_STRATEGY_HOT_N", "20"))
     STRATEGY_VERSION: str = os.environ.get("EC_STRATEGY_VERSION", "emotion-core-dev")
     STRATEGY_REPORTS_DIR: str = os.environ.get(
-        "EC_STRATEGY_REPORTS_DIR", "/home/ubuntu/DSH/longkonglong/reports"
+        "EC_STRATEGY_REPORTS_DIR", "/home/ubuntu/DSH/emotion-core/var/strategy_reports"
     )
 
 
