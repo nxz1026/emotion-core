@@ -32,13 +32,8 @@ PRICE_MODULE = SRC / "utils" / "price.py"
 
 #: ★ 唯一实现的**真源**（Emotion-CPT 已安装 ⇒ 从它的包位置取，不写死路径）
 def _contract_price_module() -> Path:
-    try:
-        import emotion_cpt.structure.price as m
-    except ImportError as exc:  # pragma: no cover - 契约包没装
-        raise AssertionError(
-            "emotion_cpt 没装 ⇒ 无法核对唯一实现（pip install -e ../Emotion-CPT）"
-        ) from exc
-    return Path(m.__file__).resolve()
+    """涨停价唯一实现真源已收回本仓 `utils/price.py`（Phase 1.2）。"""
+    return PRICE_MODULE
 
 
 BANNED_FLOATS = {1.1, 1.2}
@@ -172,11 +167,7 @@ def test_python_board_prefix_extraction_is_not_vacuous():
 
 
 def test_limit_price_functions_defined_once():
-    """涨停/跌停价函数**本仓内不许有定义** —— 真源在 Emotion-CPT。
-
-    （2026-10-24 之前是「只许定义在 utils/price.py」；那之后 utils/price.py
-    变成转发层，唯一实现搬到 Emotion-CPT ⇒ 这条断言升级为「本仓内一个都不许有」。）
-    """
+    """涨停/跌停价函数本仓内只允许定义在 utils/price.py 一处（Phase 1.2）。"""
     defs: list[str] = []
     for path in _iter_py_files():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -186,18 +177,12 @@ def test_limit_price_functions_defined_once():
             ):
                 defs.append(f"{path}:{node.lineno} {node.name}")
     assert not defs, (
-        "涨停/跌停价的唯一定义处是 Emotion-CPT 的 emotion_cpt.structure.price，"
-        f"本仓内不得再有实现：{defs}"
+        "涨停/跌停价的唯一定义处是 utils/price.py，"
+        f"本仓其他模块不得再有实现：{defs}"
     )
-    # 真源里必须有这两个函数
-    src = _contract_price_module().read_text(encoding="utf-8")
+    src = PRICE_MODULE.read_text(encoding="utf-8")
     assert "def limit_up_price_cents(" in src
     assert "def limit_down_price_cents(" in src
-    # 本仓的转发层必须真的转发（不是自己抄一遍）
-    fwd = PRICE_MODULE.read_text(encoding="utf-8")
-    assert "from emotion_cpt.structure.price import" in fwd, (
-        "utils/price.py 必须是转发层（从 emotion_cpt.structure.price import）"
-    )
 
 
 def test_presentation_formula_is_derived_not_hardcoded():

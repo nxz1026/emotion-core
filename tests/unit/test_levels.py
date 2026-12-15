@@ -155,26 +155,4 @@ class TestConstantsMatchCpt:
         """与 CPT `track_points.py` 同值；改了必须同步两侧。"""
         assert (lv.BUY_BUFFER, lv.SELL_BUFFER, lv.STOP_LOSS_RATIO) == (1.02, 0.97, 0.95)
         assert (lv.BI_LOOKBACK, lv.ZHONGSHU_LOOKBACK) == (3, 2)
-
-
-class TestConstantsMatchCptLive:
-    """从 CPT 契约包 import 真实常量，防两侧漂移（R4 S6）。
-
-    ⚠️ 2026-10-29：CPT 已把常数迁到 `emotion_cpt.contracts.pricing`，旧路径
-    `cpt.application.track_points` 不再导出 `_BI_LOOKBACK` / `_ZHONGSHU_LOOKBACK`。
-    原测试因此一直 `pytest.skip("CPT 仓不可用（非同一机器）")` —— 不是机器问题，
-    是符号改名，导致「防漂移」实际上从未生效。改为直接验已安装的契约包。
-    """
-
-    def test_lookback_matches_contract(self):
-        from emotion_cpt.contracts.pricing import BI_LOOKBACK, ZHONGSHU_LOOKBACK
-
-        assert lv.BI_LOOKBACK == BI_LOOKBACK
-        assert lv.ZHONGSHU_LOOKBACK == ZHONGSHU_LOOKBACK
-
-    def test_buffers_match_contract(self):
-        from emotion_cpt.contracts.pricing import BUY_BUFFER, SELL_BUFFER, STOP_LOSS_RATIO
-
-        assert lv.BUY_BUFFER == BUY_BUFFER
-        assert lv.SELL_BUFFER == SELL_BUFFER
-        assert lv.STOP_LOSS_RATIO == STOP_LOSS_RATIO
+        assert lv.PRICE_ROUND_DIGITS == 2

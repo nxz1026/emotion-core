@@ -68,7 +68,6 @@ R88 实测 9 个代码 × 4 种名字（``None`` / ``*ST海航`` / ``ST熊猫`` 
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 
 __all__ = [
@@ -179,7 +178,7 @@ def board_pct_limit(code: str, *, name: str | None = None) -> float:
     return BOARD_PCT_MAIN
 
 
-from emotion_cpt.structure.price import limit_up_price
+from emotion_core.utils.price import limit_up_price  # noqa: E402
 
 
 def is_at_limit_up(

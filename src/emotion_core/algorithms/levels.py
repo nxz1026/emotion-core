@@ -25,20 +25,15 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-# ── 结构位常数与算式本体：单一真源在 Emotion-CPT（2026-10-23）──────────────
-# 此前这里是**手抄** CPT track_points.py 的副本（连行号引用都已差 1 行），
-# 改一边不传播、且没有任何测试会红。现改为 import 共享契约。
-from emotion_cpt.contracts.pricing import (
-    BI_LOOKBACK,  # noqa: F401 — re-export：holding_service 从这里取（勿删）
-    BUY_BUFFER,
-    PRICE_ROUND_DIGITS,
-    SELL_BUFFER,
-    STOP_LOSS_RATIO,
-    ZHONGSHU_LOOKBACK,  # noqa: F401 — re-export：同上
-)
-from emotion_cpt.snapshot.points import structure_picks
-
 from emotion_core.domain.holding import Levels
+
+# ── 结构位常数与算式本体（Phase 1.2 自包含，原值自已退役的 Emotion-CPT 迁回）──
+BUY_BUFFER: Final[float] = 1.02
+SELL_BUFFER: Final[float] = 0.97
+STOP_LOSS_RATIO: Final[float] = 0.95
+PRICE_ROUND_DIGITS: Final[int] = 2
+BI_LOOKBACK: Final[int] = 3
+ZHONGSHU_LOOKBACK: Final[int] = 2
 
 # ── 百分比兜底（只在结构位不可用时启用，决策 D3） ────────────────────────────
 FALLBACK_BUY_PCT: Final[float] = 0.03
@@ -66,13 +61,48 @@ def _num(v: Any) -> float | None:
     return f
 
 
-def _picks(overlays: dict, ratio: float) -> tuple[float | None, float | None]:
-    """从 overlays 取 raw 域的 (买结构位, 卖结构位)；无候选返回 (None, None)。
+def _field(obj: Any, name: str) -> Any:
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        return obj.get(name)
+    return getattr(obj, name, None)
 
-    ⚠️ 算式本体在 Emotion-CPT（``emotion_cpt.snapshot.points``）——
-    与 CPT 的 ``track_points`` 共用同一份实现，不再各写一份。
-    """
-    return structure_picks(overlays, ratio)
+
+def _picks(overlays: dict, ratio: float) -> tuple[float | None, float | None]:
+    """从 overlays 取 raw 域的 (买结构位, 卖结构位)；无候选返回 (None, None)。"""
+    if not isinstance(overlays, dict) or ratio <= 0:
+        return None, None
+    zhongshus = overlays.get("zhongshus")
+    bis = overlays.get("bis")
+    if not isinstance(zhongshus, list) or not isinstance(bis, list):
+        return None, None
+
+    buy_cands: list[float] = []
+    sell_cands: list[float] = []
+    for zs in zhongshus[-ZHONGSHU_LOOKBACK:]:
+        low = _num(_field(zs, "low"))
+        if low is not None:
+            buy_cands.append(low)
+        high = _num(_field(zs, "high"))
+        if high is not None:
+            sell_cands.append(high)
+    for bi in bis[-BI_LOOKBACK:]:
+        direction = _field(bi, "direction")
+        if direction == _DIR_DOWN:
+            low = _num(_field(bi, "low"))
+            if low is not None:
+                buy_cands.append(low)
+        elif direction == _DIR_UP:
+            high = _num(_field(bi, "high"))
+            if high is not None:
+                sell_cands.append(high)
+
+    buy = round((min(buy_cands) / ratio) * BUY_BUFFER, PRICE_ROUND_DIGITS) if buy_cands else None
+    sell = (
+        round((max(sell_cands) / ratio) * SELL_BUFFER, PRICE_ROUND_DIGITS) if sell_cands else None
+    )
+    return buy, sell
 
 
 def structure_levels(

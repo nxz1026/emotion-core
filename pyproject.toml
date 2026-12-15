@@ -10,11 +10,7 @@ requires-python = ">=3.12"
 # 运行时依赖刻意**只有 6 个**且全部钉死版本 —— 见 requirements.txt（那一份才是
 # 生产实际安装的清单，CI 按它装）。这里不重复钉，避免两处漂移。
 dependencies = [
-    # 判据（结构位算式与常量）已迁至 Emotion-CPT —— 单向依赖：emotion_core → emotion_cpt。
-    # 钉到 tag 而不是 main：main 是移动目标，重建环境会拿到不确定的判据版本。
-    "emotion-cpt @ git+https://github.com/nxz1026/Emotion-CPT.git@v0.8.4",
-    # 以下 6 个与 requirements.txt 保持一致（钉死版本，原因见 requirements.txt）。
-    # 让 `pip install -e .` 也能自洽拉齐全量依赖，不必再单独装 requirements.txt。
+    # 运行时 6 个核心依赖，与 requirements.txt 保持一致（钉死版本）。
     "akshare==1.18.97",
     "httpx==0.28.1",
     "Jinja2==3.1.6",

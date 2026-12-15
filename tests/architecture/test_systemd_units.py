@@ -39,30 +39,13 @@
 
 from __future__ import annotations
 
-
-def _emotion_cpt_unit_dir() -> Path:
-    """unit 真相源：**Emotion-CPT 包内**（随契约包分发）。
-
-    ★ 2026-10-24：此前本仓自带一份副本，与线上、与 Emotion-CPT 各漂各的
-    （2026-10-07 审计已记录过「生产 vs 仓内严重漂移」）。
-    ⇒ 现在只有一份，且**跨仓**读同一份 ⇒ 本测试从「仓内自检」升级成「跨仓对账」。
-    """
-    try:
-        import emotion_cpt.deploy  # noqa: F401
-    except ImportError as exc:  # pragma: no cover - 契约包没装
-        raise AssertionError(
-            "emotion_cpt 没装 ⇒ 读不到 unit 真相源（pip install -e ../Emotion-CPT）"
-        ) from exc
-    return Path(emotion_cpt.deploy.__file__).resolve().parent / "systemd"
-
-
 import re
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-UNIT_DIR = _emotion_cpt_unit_dir()  # ★ 真相源在 Emotion-CPT（随契约包分发）
+UNIT_DIR = REPO / "deploy" / "systemd"  # ★ 真相源已收回本仓（Phase 1.2）
 SRC = REPO / "src"
 
 _SERVICES = sorted(UNIT_DIR.glob("*.service"))
