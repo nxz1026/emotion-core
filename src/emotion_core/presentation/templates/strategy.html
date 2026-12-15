@@ -1,72 +1,144 @@
 {% extends "base.html" %}
-{% block title %}策略观察台{% endblock %}
+{% block title %}策略评估与观察{% endblock %}
 {% block content %}
-<div class="strategy-top-bar">
-    <h1>策略观察台</h1>
-    <div class="strategy-controls">
-        <span class="muted" id="strategyDateLabel">当前快照：{{ prefill_date or '—' }}</span>
+
+{# ── 上半区：Lab 真实收益绩效榜（Phase 3，先看谁赚钱再看当日信号） ── #}
+<section class="card">
+    <div class="card-head">
+        <div>
+            <h2 style="margin-bottom:2px">LLM 策略绩效榜 <span class="badge badge-neutral">Lab 双口径实测</span></h2>
+            <span class="muted">点击任意策略行可直接过滤下方当日观察信号 · 标灰为样本不足（n&lt;30）或建议停用</span>
+        </div>
+        <div class="seg-tabs" role="tablist" aria-label="收益口径切换">
+            <button type="button" class="seg-btn active" data-cal="a" onclick="switchCaliber('a')">口径 A（次日开盘→T+3）</button>
+            <button type="button" class="seg-btn" data-cal="b" onclick="switchCaliber('b')">口径 B（打板触及）</button>
+        </div>
+    </div>
+    <div class="table-scroll" style="max-height:300px">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>策略</th>
+                    <th>样本 n</th>
+                    <th>成交率</th>
+                    <th>费后期望</th>
+                    <th>胜率</th>
+                    <th>置信下界</th>
+                    <th>门禁状态</th>
+                </tr>
+            </thead>
+            <tbody id="labStrategyRows">
+                <tr><td colspan="7" class="muted">加载 Lab 评估数据…</td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{# ── 下半区：当日策略观察信号（紧凑单行筛选条 + 可展开证据） ── #}
+<section class="card">
+    <div class="card-head">
+        <h2>当日观察信号 <span class="muted" id="strategyDateLabel">{{ prefill_date or '—' }}</span></h2>
+        <span class="muted" id="note">加载中…</span>
+    </div>
+    <div class="strategy-controls" style="margin-bottom:14px">
         <select id="strategySelect"><option value="">全部策略</option></select>
         <input id="strategyFilter" type="search" placeholder="筛选代码、名称、理由…" aria-label="筛选策略结果">
-        <label for="sortSelect">排序</label>
         <select id="sortSelect" aria-label="选择排序字段">
-            <option value="score">评分</option>
-            <option value="confidence">置信</option>
-            <option value="code">代码</option>
-            <option value="stock_name">股票名称</option>
-            <option value="strategy">策略</option>
-            <option value="action">动作</option>
+            <option value="score">按评分</option>
+            <option value="confidence">按置信</option>
+            <option value="code">按代码</option>
+            <option value="stock_name">按名称</option>
+            <option value="strategy">按策略</option>
+            <option value="action">按动作</option>
         </select>
-        <button id="sortDirectionButton" class="btn-link" type="button">降序 ↓</button>
-        <a class="btn-link" href="{{ base_path }}/">← 返回三层 Dashboard</a>
+        <button id="sortDirectionButton" class="btn btn-sm" type="button">降序 ↓</button>
     </div>
-</div>
-
-<div class="notice">LLM 观察性推荐，非交易信号，与主链路隔离</div>
-
-<div class="card">
-    <h2>策略观察结果</h2>
-    <div class="table-tools">
-        <label for="strategyFilter">筛选结果</label>
-        <span>输入关键词过滤；点击表头切换排序</span>
+    <div class="table-scroll">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th data-sort="strategy">策略</th>
+                    <th data-sort="code">代码</th>
+                    <th data-sort="stock_name">股票名称</th>
+                    <th data-sort="action">动作</th>
+                    <th data-sort="score">评分</th>
+                    <th data-sort="confidence">置信</th>
+                    <th data-sort="reason">理由</th>
+                    <th data-sort="model">模型</th>
+                </tr>
+            </thead>
+            <tbody id="strategyRows"></tbody>
+        </table>
     </div>
-    <div id="note">加载中…</div>
-    <table class="data-table">
-        <thead>
-            <tr>
-                <th data-sort="strategy">策略</th>
-                <th data-sort="code">代码</th>
-                <th data-sort="stock_name">股票名称</th>
-                <th data-sort="name">策略名称</th>
-                <th data-sort="action">动作</th>
-                <th data-sort="score">评分</th>
-                <th data-sort="confidence">置信</th>
-                <th data-sort="reason">理由</th>
-                <th data-sort="model">模型</th>
-            </tr>
-        </thead>
-        <tbody id="strategyRows"></tbody>
-    </table>
-</div>
+</section>
+
 <script>
-// 日期选择统一走 base.html 的日历组件（?date= 参数），不再用独立 <select>
+const base = "{{ base_path }}";
 function getSnapshotDate() {
     const params = new URLSearchParams(window.location.search);
     return params.get('date') || '{{ prefill_date or "" }}';
 }
-const prefillDate = getSnapshotDate();
 const strategySelect = document.getElementById('strategySelect');
 const filterInput = document.getElementById('strategyFilter');
 const sortSelect = document.getElementById('sortSelect');
 const sortDirectionButton = document.getElementById('sortDirectionButton');
 const tableBody = document.getElementById('strategyRows');
+const labBody = document.getElementById('labStrategyRows');
 const note = document.getElementById('note');
 let currentItems = [];
+let labItems = [];
+let activeCal = 'a';
 let sortKey = 'score';
 let sortDirection = 'desc';
-const sortLabels = {strategy:'策略',code:'代码',stock_name:'股票名称',name:'策略名称',action:'动作',score:'评分',confidence:'置信',reason:'理由',model:'模型'};
+const sortLabels = {strategy:'策略',code:'代码',stock_name:'股票名称',action:'动作',score:'评分',confidence:'置信',reason:'理由',model:'模型'};
+
 function esc(v){const e=document.createElement('span');e.textContent=v==null?'—':String(v);return e.innerHTML;}
 function actionClass(a){return ({BUY:'badge-buy',WATCH:'badge-watch',PASS:'badge-pass'})[a]||'badge-pass';}
 function evidenceText(ev){if(!ev||typeof ev!=='object')return'无';return Object.entries(ev).map(([k,v])=>`${esc(k)}：${esc(v)}`).join('<br>')||'无';}
+function fmtPct(v){if(v==null)return'—';const n=Number(v);return (n>0?'+':'')+n.toFixed(2)+'%';}
+
+function renderLabBoard() {
+    const suffix = ':caliber_' + activeCal;
+    const rows = labItems.filter(r => String(r.variant_id || '').endsWith(suffix));
+    if (!rows.length) {
+        labBody.innerHTML = '<tr><td colspan="7" class="muted">该口径暂无 Lab 评估记录</td></tr>';
+        return;
+    }
+    labBody.innerHTML = rows.map(r => {
+        const strat = String(r.variant_id).replace(/^strat:/, '').replace(/:caliber_[ab]$/, '');
+        const exp = r.expectancy;
+        const expCls = exp == null ? '' : (Number(exp) > 0 ? 'up' : 'down');
+        const retired = r.status === 'retired';
+        const lowN = (r.n || 0) < 30;
+        const badge = retired
+            ? '<span class="badge badge-danger">建议停用</span>'
+            : (lowN ? '<span class="badge badge-muted">样本不足</span>' : '<span class="badge badge-success">观测中</span>');
+        const dim = (retired || lowN) ? ' style="opacity:0.65"' : '';
+        return `<tr class="data-row"${dim} onclick="filterByStrategy('${esc(strat)}')">
+            <td><strong>${esc(strat)}</strong></td>
+            <td>${esc(r.n)}</td>
+            <td>${r.fill_rate==null?'—':esc(r.fill_rate)+'%'}</td>
+            <td class="${expCls}"><strong>${fmtPct(exp)}</strong></td>
+            <td>${r.win_rate==null?'—':esc(r.win_rate)+'%'}</td>
+            <td>${fmtPct(r.lcb)}</td>
+            <td>${badge}</td>
+        </tr>`;
+    }).join('');
+}
+
+window.switchCaliber = function(cal) {
+    activeCal = cal;
+    document.querySelectorAll('.seg-btn[data-cal]').forEach(b => b.classList.toggle('active', b.dataset.cal === cal));
+    renderLabBoard();
+};
+
+window.filterByStrategy = function(name) {
+    if ([...strategySelect.options].some(o => o.value === name)) {
+        strategySelect.value = strategySelect.value === name ? '' : name;
+        renderRows(currentItems);
+    }
+};
+
 function renderRows(items){
     const sel=strategySelect.value;const q=filterInput.value.trim().toLowerCase();
     sortKey=sortSelect.value;
@@ -82,27 +154,40 @@ function renderRows(items){
     });
     tableBody.innerHTML=rows.map((it,i)=>`
         <tr class="data-row" data-index="${i}">
-            <td>${esc(it.strategy)}</td><td>${esc(it.code)}</td><td>${esc(it.stock_name||it.stockName||'—')}</td><td>${esc(it.name)}</td>
+            <td>${esc(it.strategy)}</td>
+            <td><a href="${base}/stock?code=${encodeURIComponent(it.code)}&date=${encodeURIComponent(getSnapshotDate())}" onclick="event.stopPropagation()"><code>${esc(it.code)}</code></a></td>
+            <td>${esc(it.stock_name||it.stockName||'—')}</td>
             <td><span class="badge ${actionClass(it.action)}">${esc(it.action)}</span></td>
-            <td>${esc(it.score)}</td><td>${it.confidence==null?'—':esc((it.confidence*100).toFixed(1)+'%')}</td>
-            <td>${esc(it.reason)}</td><td>${esc(it.model)}</td>
-        </tr><tr class="evidence-row" data-index="${i}"><td colspan="9"><div>${evidenceText(it.evidence)}</div></td></tr>`).join('');
+            <td>${esc(it.score)}</td>
+            <td>${it.confidence==null?'—':esc((it.confidence*100).toFixed(0)+'%')}</td>
+            <td>${esc(it.reason)}</td>
+            <td class="muted">${esc(it.model)}</td>
+        </tr><tr class="evidence-row" data-index="${i}"><td colspan="8"><div>${evidenceText(it.evidence)}</div></td></tr>`).join('');
     tableBody.querySelectorAll('.data-row').forEach(row=>row.onclick=()=>{
         const det=tableBody.querySelector(`.evidence-row[data-index="${row.dataset.index}"]`);
-        det.classList.toggle('open');
+        if (det) det.classList.toggle('open');
     });
 }
+
 async function load(){
+    fetch(base + '/api/lab/strategies').then(r => r.json()).then(d => {
+        labItems = (d && d.strategies) || [];
+        renderLabBoard();
+    }).catch(() => {
+        labBody.innerHTML = '<tr><td colspan="7" class="muted">Lab 评估接口暂不可用</td></tr>';
+    });
+
     const date=getSnapshotDate();
-    if(!date){renderRows([]);note.textContent='当日无策略产出（开关未开或休市）';return;}
-    const resp=await fetch(`api/strategy?date=${encodeURIComponent(date)}`);
+    if(!date){renderRows([]);note.textContent='当日无策略产出';return;}
+    const resp=await fetch(`${base}/api/strategy?date=${encodeURIComponent(date)}`);
     const data=await resp.json();
     const names=[...new Set((data.items||[]).map(it=>it.strategy))].sort();
     strategySelect.innerHTML='<option value="">全部策略</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
     currentItems=data.items||[];
-    note.textContent=data.note||`共 ${currentItems.length} 条观察结果`;
+    note.textContent=data.note||`共 ${currentItems.length} 条观察结果（点击行展开证据）`;
     renderRows(currentItems);
 }
+
 function updateSortHeaders(){
     sortSelect.value=sortKey;
     sortDirectionButton.textContent=sortDirection==='asc'?'升序 ↑':'降序 ↓';
@@ -111,19 +196,17 @@ function updateSortHeaders(){
         h.textContent=`${sortLabels[h.dataset.sort]}${active?(sortDirection==='asc'?' ↑':' ↓'):''}`;
     });
 }
-function init(){
-    strategySelect.onchange=()=>renderRows(currentItems);
-    filterInput.oninput=()=>renderRows(currentItems);
-    sortSelect.onchange=()=>{sortKey=sortSelect.value;updateSortHeaders();renderRows(currentItems);};
-    sortDirectionButton.onclick=()=>{sortDirection=sortDirection==='asc'?'desc':'asc';updateSortHeaders();renderRows(currentItems);};
-    document.querySelectorAll('th[data-sort]').forEach(h=>h.onclick=()=>{
-        if(sortKey===h.dataset.sort)sortDirection=sortDirection==='asc'?'desc':'asc';
-        else{sortKey=h.dataset.sort;sortDirection='desc';}
-        updateSortHeaders();renderRows(currentItems);
-    });
-    updateSortHeaders();
-    load();
-}
-init();
+
+strategySelect.onchange=()=>renderRows(currentItems);
+filterInput.oninput=()=>renderRows(currentItems);
+sortSelect.onchange=()=>{sortKey=sortSelect.value;updateSortHeaders();renderRows(currentItems);};
+sortDirectionButton.onclick=()=>{sortDirection=sortDirection==='asc'?'desc':'asc';updateSortHeaders();renderRows(currentItems);};
+document.querySelectorAll('th[data-sort]').forEach(h=>h.onclick=()=>{
+    if(sortKey===h.dataset.sort)sortDirection=sortDirection==='asc'?'desc':'asc';
+    else{sortKey=h.dataset.sort;sortDirection='desc';}
+    updateSortHeaders();renderRows(currentItems);
+});
+updateSortHeaders();
+load();
 </script>
 {% endblock %}

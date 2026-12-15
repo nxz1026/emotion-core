@@ -23,6 +23,10 @@
 {% block title %}算法层{% endblock %}
 
 {% block content %}
+<div class="sub-nav">
+    <a href="{{ base_path }}/logic{{ date_query }}">逻辑推演</a>
+    <a href="{{ base_path }}/algorithm{{ date_query }}" class="active">算法与口径</a>
+</div>
 
 {% set formulas_judgement = [
   {"name": "涨停价", "sql": "limit_up_cents = (pre_close_cents * (1000 + pct) + 500) // 1000", "impl": "utils/price.py:44-54"},

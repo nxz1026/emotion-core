@@ -22,6 +22,10 @@
 {% macro mark(v) %}{% set v = v | default(none) %}{% if v is none %}—{% elif v %}✓{% else %}✗{% endif %}{% endmacro %}
 
 {% block content %}
+<div class="sub-nav">
+    <a href="{{ base_path }}/logic{{ date_query }}" class="active">逻辑推演</a>
+    <a href="{{ base_path }}/algorithm{{ date_query }}">算法与口径</a>
+</div>
 
 {# ── 概览 ─────────────────────────────────────────────────────────── #}
 <div class="card">

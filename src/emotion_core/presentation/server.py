@@ -746,6 +746,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             days = int(days_raw) if days_raw and days_raw.isdigit() else 7
             self._send_json({"ok": True, "weekly": weekly_comparison(days=days)})
             return
+        if parsed.path == "/api/lab/strategies":
+            self._handle_lab_strategies()
+            return
 
         if parsed.path.startswith("/api/"):
             # 未识别的 API 路径一律 404。**不要退化成 status 兜底**：那会让拼错的
@@ -847,6 +850,32 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.end_headers()
         self.wfile.write(b'{"ok": false, "error": "not found"}')
+
+    def _handle_lab_strategies(self) -> None:
+        """只读返回 Lab 中 LLM 策略观察台的双口径绩效榜（供策略页首屏联动）。"""
+        try:
+            from emotion_core.utils.db import query_df
+
+            df = query_df(
+                """
+                SELECT DISTINCT ON (v.variant_id)
+                       v.variant_id, v.status, s.window_start, s.window_end,
+                       s.n, s.fill_rate, s.expectancy, s.win_rate, s.lcb, s.detail
+                FROM lab.lab_variant v
+                JOIN lab.lab_score s ON s.variant_id = v.variant_id
+                WHERE v.variant_id LIKE %s
+                ORDER BY v.variant_id, s.updated_at DESC
+                """,
+                ("strat:%",),
+            )
+            rows = df.to_dict("records") if not df.empty else []
+            rows.sort(
+                key=lambda r: (r.get("expectancy") is not None, r.get("expectancy") or -999),
+                reverse=True,
+            )
+            self._send_json({"ok": True, "strategies": rows})
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "strategies": [], "error": str(exc)})
 
     def _handle_status(self) -> None:
         """返回 emotion-core 状态数据（可带 ?date=）。"""

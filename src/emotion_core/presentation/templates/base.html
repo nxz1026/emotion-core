@@ -8,170 +8,172 @@
 </head>
 <body>
     <header class="header">
-        <div class="container">
-            <div class="brand-group">
+        <div class="container header-bar">
+            <div class="header-left">
                 <a href="{{ base_path }}/{{ date_query }}" class="brand">Emotion Core</a>
-                <a href="/portal/" class="portal-back">门户</a>
+                <nav class="nav" aria-label="主功能区">
+                    <a href="{{ base_path }}/{{ date_query }}" {% if active_layer == "intuitive" %}class="active"{% endif %}>复盘</a>
+                    <a href="{{ base_path }}/strategy{{ date_query }}" {% if active_layer == "strategy" %}class="active"{% endif %}>策略</a>
+                    <a href="{{ base_path }}/stock{{ date_query }}" {% if active_layer == "stock" %}class="active"{% endif %}>个股</a>
+                    <a href="{{ base_path }}/logic{{ date_query }}" {% if active_layer in ("logic", "algorithm") %}class="active"{% endif %}>推演</a>
+                </nav>
             </div>
-            <nav class="nav">
-                <a href="{{ base_path }}/{{ date_query }}" {% if active_layer == "intuitive" %}class="active"{% endif %}>直观</a>
-                <a href="{{ base_path }}/logic{{ date_query }}" {% if active_layer == "logic" %}class="active"{% endif %}>逻辑</a>
-                <a href="{{ base_path }}/algorithm{{ date_query }}" {% if active_layer == "algorithm" %}class="active"{% endif %}>算法</a>
-                <a href="{{ base_path }}/strategy{{ date_query }}" {% if active_layer == "strategy" %}class="active"{% endif %}>策略</a>
-                <a href="{{ base_path }}/stock{{ date_query }}" {% if active_layer == "stock" %}class="active"{% endif %}>个股</a>
-                <button id="theme-toggle" class="theme-toggle" onclick="toggleTheme()">🌙</button>
-            </nav>
+
+            <div class="header-right">
+                {# 紧凑单行日期切换器：省掉整条独立 snapshot-bar #}
+                <div class="date-pill">
+                    {% if banner.prev %}
+                    <a class="date-step" href="{{ request_path }}?date={{ banner.prev }}" title="上一交易日">‹</a>
+                    {% else %}
+                    <span class="date-step disabled" aria-disabled="true">‹</span>
+                    {% endif %}
+                    <button type="button" class="date-current" id="cal-toggle" onclick="toggleCalendar()" title="展开/收起快照日历">
+                        <span class="snapshot-date">{{ banner.selected_iso or '—' }}</span>
+                        {% if banner.selected %}<span class="muted">周{{ banner.weekday }}</span>{% endif %}
+                        {% if banner.selected and not banner.is_latest %}<span class="dot-warn" title="历史回看（落后 {{ banner.days_behind }} 天）"></span>{% endif %}
+                    </button>
+                    {% if banner.next %}
+                    <a class="date-step" href="{{ request_path }}?date={{ banner.next }}" title="下一交易日">›</a>
+                    {% else %}
+                    <span class="date-step disabled" aria-disabled="true">›</span>
+                    {% endif %}
+                </div>
+                {% if banner.selected and not banner.is_latest %}
+                <a class="btn-link" href="{{ request_path }}" title="回到最新快照 {{ banner.latest }}">回最新</a>
+                {% endif %}
+                <a href="/portal/" class="portal-back">门户</a>
+                <button id="theme-toggle" class="theme-toggle" onclick="toggleTheme()" aria-label="切换明暗主题">🌙</button>
+            </div>
         </div>
     </header>
 
-    {# ── 快照日期提示条 + 历史快照日历：全站可见，所有页面共用同一天 ── #}
+    {# 可折叠历史快照日历抽屉：默认全站收起，点顶栏日期胶囊按需展开 #}
     <div class="snapshot-bar">
-        <div class="container snapshot-inner">
-            <div class="snapshot-info">
-                <span class="snapshot-label">快照日期</span>
-                {% if banner.selected %}
-                <strong class="snapshot-date">{{ banner.selected_iso }}</strong>
-                <span class="muted">周{{ banner.weekday }}</span>
-                {% if banner.is_latest %}
-                <span class="badge badge-success">最新快照</span>
-                {% else %}
-                <span class="badge badge-warning">历史回看</span>
-                <span class="muted">最新快照 {{ banner.latest }}（落后 {{ banner.days_behind }} 天）</span>
-                <a class="btn-link" href="{{ request_path }}">回到最新</a>
-                {% endif %}
-                {% else %}
-                <strong class="snapshot-date">—</strong>
-                <span class="badge badge-danger">库内无快照</span>
-                {% endif %}
-            </div>
-            <div class="snapshot-nav">
-                {% if banner.prev %}
-                <a class="btn-link" href="{{ request_path }}?date={{ banner.prev }}">‹ 上一交易日</a>
-                {% else %}
-                <span class="btn-link disabled" aria-disabled="true">‹ 上一交易日</span>
-                {% endif %}
-                {% if banner.next %}
-                <a class="btn-link" href="{{ request_path }}?date={{ banner.next }}">下一交易日 ›</a>
-                {% else %}
-                <span class="btn-link disabled" aria-disabled="true">下一交易日 ›</span>
-                {% endif %}
-                <span class="muted">共 {{ dates_total }} 个快照日</span>
-            </div>
-        </div>
-        <div class="container">
-            <details class="snapshot-calendar" {% if calendar_open %}open{% endif %}>
-                <summary>
-                    <span id="cal-summary">选择快照日期</span>
-                    <span class="muted">（{{ calendar.month_label }} · 本月 {{ calendar.month_days }} 个快照日；只有高亮的日期有快照）</span>
-                </summary>
-                <div class="cal-row">
-                    <div class="calendar">
-                        <div class="cal-head">
-                            <a class="cal-nav {% if not calendar.prev_has_data %}disabled{% endif %}"
-                               href="{{ request_path }}?month={{ calendar.prev_month }}&date={{ banner.selected }}">‹ {{ calendar.prev_month }}</a>
-                            <strong>{{ calendar.month_label }}</strong>
-                            <a class="cal-nav {% if not calendar.next_has_data %}disabled{% endif %}"
-                               href="{{ request_path }}?month={{ calendar.next_month }}&date={{ banner.selected }}">{{ calendar.next_month }} ›</a>
-                        </div>
-                        <table class="cal-grid">
-                            <thead>
-                                <tr>{% for w in calendar.weekday_labels %}<th>{{ w }}</th>{% endfor %}</tr>
-                            </thead>
-                            <tbody>
-                                {% for week in calendar.weeks %}
-                                <tr>
-                                    {% for c in week %}
-                                    <td class="cal-cell">
-                                        {% if c.has_data %}
-                                        <a class="cal-day has-data {% if c.is_selected %}selected{% endif %} {% if c.is_latest %}latest{% endif %} {% if not c.in_month %}out{% endif %}"
-                                           href="{{ request_path }}?date={{ c.iso }}"
-                                           title="{{ c.iso }}{% if c.is_latest %}（最新快照）{% endif %}">{{ c.day }}</a>
-                                        {% else %}
-                                        <span class="cal-day no-data {% if not c.in_month %}out{% endif %}"
-                                              title="{{ c.iso }} 无快照（非交易日或当日未跑）">{{ c.day }}</span>
-                                        {% endif %}
-                                    </td>
-                                    {% endfor %}
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="cal-sidebar">
-                        <section class="panel">
-                            <h4>最近快照</h4>
-                            <ul class="recent-list">
-                                {% for d in recent_dates %}
-                                <li>
-                                    <a class="recent-link {% if d.is_latest %}is-latest{% endif %} {% if d.is_selected %}is-selected{% endif %}"
-                                       href="{{ request_path }}?date={{ d.iso }}">
-                                        <span class="recent-iso">{{ d.iso }}</span>
-                                        <span class="recent-meta">
-                                            {{ d.weekday }}
-                                            {% if d.is_latest %}<span class="badge badge-success">最新</span>{% endif %}
-                                            {% if d.is_selected %}<span class="badge badge-warning">当前</span>{% endif %}
-                                        </span>
-                                    </a>
-                                </li>
-                                {% endfor %}
-                            </ul>
-                        </section>
-                        <div class="cal-legend">
-                            <span><i class="dot dot-latest"></i>最新快照</span>
-                            <span><i class="dot dot-data"></i>有快照</span>
-                            <span><i class="dot dot-selected"></i>当前选中</span>
-                            <span><i class="dot dot-none"></i>无快照（非交易日/未跑）</span>
-                        </div>
-                        <form class="cal-jump" method="get" action="{{ request_path }}">
-                            <input type="date" name="date" value="{{ banner.selected_iso or '' }}"
-                                   min="{{ dates_min }}" max="{{ dates_max }}" aria-label="直接指定快照日期">
-                            <button type="submit" class="btn-link">跳转</button>
-                        </form>
-                    </div>
+    <div class="cal-drawer" id="cal-drawer">
+        <div class="container snapshot-calendar">
+            <div class="cal-drawer-head">
+                <div class="snapshot-info">
+                    <span class="snapshot-label">快照日历</span>
+                    {% if banner.selected %}
+                        {% if banner.is_latest %}
+                        <span class="badge badge-success">最新快照</span>
+                        {% else %}
+                        <span class="badge badge-warning">历史回看 · 落后 {{ banner.days_behind }} 天</span>
+                        <span class="muted">最新快照 {{ banner.latest }}</span>
+                        <a class="btn-link" href="{{ request_path }}">回到最新</a>
+                        {% endif %}
+                    {% else %}
+                    <span class="badge badge-danger">库内无快照</span>
+                    {% endif %}
+                    <span class="muted">共 {{ dates_total }} 个快照日 · {{ calendar.month_label }}</span>
                 </div>
-            </details>
+                <button type="button" class="btn-link" onclick="toggleCalendar()">收起 ✕</button>
+            </div>
+            <div class="cal-row">
+                <div class="calendar">
+                    <div class="cal-head">
+                        <a class="cal-nav {% if not calendar.prev_has_data %}disabled{% endif %}"
+                           href="{{ request_path }}?month={{ calendar.prev_month }}&date={{ banner.selected }}">‹ {{ calendar.prev_month }}</a>
+                        <strong>{{ calendar.month_label }}</strong>
+                        <a class="cal-nav {% if not calendar.next_has_data %}disabled{% endif %}"
+                           href="{{ request_path }}?month={{ calendar.next_month }}&date={{ banner.selected }}">{{ calendar.next_month }} ›</a>
+                    </div>
+                    <table class="cal-grid">
+                        <thead>
+                            <tr>{% for w in calendar.weekday_labels %}<th>{{ w }}</th>{% endfor %}</tr>
+                        </thead>
+                        <tbody>
+                            {% for week in calendar.weeks %}
+                            <tr>
+                                {% for c in week %}
+                                <td class="cal-cell">
+                                    {% if c.has_data %}
+                                    <a class="cal-day has-data {% if c.is_selected %}selected{% endif %} {% if c.is_latest %}latest{% endif %} {% if not c.in_month %}out{% endif %}"
+                                       href="{{ request_path }}?date={{ c.iso }}"
+                                       title="{{ c.iso }}{% if c.is_latest %}（最新快照）{% endif %}">{{ c.day }}</a>
+                                    {% else %}
+                                    <span class="cal-day no-data {% if not c.in_month %}out{% endif %}"
+                                          title="{{ c.iso }} 无快照">{{ c.day }}</span>
+                                    {% endif %}
+                                </td>
+                                {% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="cal-sidebar">
+                    <section class="panel">
+                        <h4>最近快照</h4>
+                        <ul class="recent-list">
+                            {% for d in recent_dates %}
+                            <li>
+                                <a class="recent-link {% if d.is_latest %}is-latest{% endif %} {% if d.is_selected %}is-selected{% endif %}"
+                                   href="{{ request_path }}?date={{ d.iso }}">
+                                    <span class="recent-iso">{{ d.iso }}</span>
+                                    <span class="recent-meta">
+                                        {{ d.weekday }}
+                                        {% if d.is_latest %}<span class="badge badge-success">最新</span>{% endif %}
+                                        {% if d.is_selected %}<span class="badge badge-warning">当前</span>{% endif %}
+                                    </span>
+                                </a>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </section>
+                    <form class="cal-jump" method="get" action="{{ request_path }}">
+                        <input type="date" name="date" value="{{ banner.selected_iso or '' }}"
+                               min="{{ dates_min }}" max="{{ dates_max }}" aria-label="直接指定快照日期">
+                        <button type="submit" class="btn btn-sm">跳转</button>
+                    </form>
+                </div>
+            </div>
         </div>
+    </div>
     </div>
 
     <main class="container">
         {% block content %}{% endblock %}
     </main>
+
     <footer class="footer">
-        <div class="container">
-            <small>统计参考，非投资建议 · Powered by emotion-core</small>
+        <div class="container footer-inner">
+            <small>统计参考，非投资建议 · Emotion Core</small>
+            <div class="footer-links">
+                <a href="{{ base_path }}/logic{{ date_query }}">逻辑链</a>
+                <a href="{{ base_path }}/algorithm{{ date_query }}">算法口径</a>
+                <a href="/portal/">系统门户</a>
+            </div>
         </div>
     </footer>
+
     <script>
     function toggleTheme() {
         const html = document.documentElement;
-        const current = html.getAttribute("data-theme");
-        const next = current === "dark" ? "light" : "dark";
+        const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
         html.setAttribute("data-theme", next);
         localStorage.setItem("theme", next);
         document.getElementById("theme-toggle").textContent = next === "dark" ? "☀️" : "🌙";
+    }
+    function toggleCalendar() {
+        const drawer = document.getElementById("cal-drawer");
+        if (drawer) drawer.classList.toggle("open");
     }
     (function() {
         const saved = localStorage.getItem("theme");
         if (saved) {
             document.documentElement.setAttribute("data-theme", saved);
-            const btn = document.getElementById("theme-toggle");
-            if (btn) btn.textContent = saved === "dark" ? "☀️" : "🌙";
+            document.getElementById("theme-toggle").textContent = saved === "dark" ? "☀️" : "🌙";
         }
-    })();
-    // 记住用户选的快照日期：从别的入口裸访问某页时，把 ?date= 补上（服务端已带则不动）
-    (function() {
+        const dateKey = "ec_selected_date";
         const params = new URLSearchParams(location.search);
-        if (params.has("date")) {
-            localStorage.setItem("snapshot-date", params.get("date"));
-            return;
-        }
-        const remembered = localStorage.getItem("snapshot-date");
-        if (!remembered) return;
-        const page = document.querySelector(".snapshot-calendar");
-        const current = document.querySelector(".snapshot-date");
-        if (page && current && current.textContent.trim() !== remembered) {
-            params.set("date", remembered);
-            location.replace(location.pathname + "?" + params.toString());
+        const urlDate = params.get("date");
+        const selected = "{{ banner.selected_iso or '' }}";
+        const isLatest = {{ "true" if banner.is_latest else "false" }};
+        if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
+            sessionStorage.setItem(dateKey, urlDate);
+        } else if (isLatest && selected) {
+            sessionStorage.removeItem(dateKey);
         }
     })();
     </script>

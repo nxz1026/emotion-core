@@ -201,11 +201,11 @@ def test_invalid_date_falls_back_to_latest_on_page():
 
 
 def test_intuitive_page_opens_calendar_others_collapsed():
-    assert "snapshot-calendar" in server.render_dashboard("intuitive", path="/emotion/")
-    opened = server.render_dashboard("intuitive", path="/emotion/")
-    collapsed = server.render_dashboard("logic", path="/emotion/logic")
-    assert '<details class="snapshot-calendar" open>' in opened  # 直观层默认展开
-    assert '<details class="snapshot-calendar" open>' not in collapsed
+    # v2 极简布局：日历收进顶栏日期胶囊抽屉（默认收起，不挤占首屏）
+    html = server.render_dashboard("intuitive", path="/emotion/")
+    assert "snapshot-calendar" in html
+    assert 'id="cal-toggle"' in html and 'id="cal-drawer"' in html
+    assert 'class="cal-drawer open"' not in html
 
 
 def test_intuitive_page_explains_empty_signals(monkeypatch):
