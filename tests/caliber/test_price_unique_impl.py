@@ -24,7 +24,6 @@ Python 侧的前缀全集改从 Emotion-CPT 取 ⇒
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "emotion_core"
@@ -42,8 +41,6 @@ def _contract_price_module() -> Path:
     return Path(m.__file__).resolve()
 
 
-RUST_INDICATORS = SRC / "core" / "src" / "indicators.rs"
-
 BANNED_FLOATS = {1.1, 1.2}
 BANNED_INTS = {110, 120, 130, 1100, 1200}
 
@@ -55,35 +52,6 @@ def _iter_py_files():
         if "__pycache__" in p.parts:
             continue
         yield p
-
-
-def _iter_rust_files():
-    """Rust 侧同样纳入「唯一实现」扫描范围。
-
-    ★2026-10-07：此前只扫 `*.py`，于是 `core/src/*.rs` 完全在门禁视野之外——
-    事实上的结果是 Rust 侧可以自由长出第二套板块比例，而没人拦得住。
-    （`board_pct_milli` 漏掉北交所 `"92"` 号段就是这么活下来的。）
-    """
-    core = SRC / "core" / "src"
-    if not core.is_dir():
-        return
-    yield from sorted(core.rglob("*.rs"))
-
-
-_LINE_COMMENT = re.compile(r"//.*$", re.M)
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
-_RUST_STRING = re.compile(r'"(?:[^"\\]|\\.)*"' + r"|'(?:[^'\\]|\\.)*'")
-
-
-def _strip_rust_comments_and_strings(text: str) -> str:
-    """去掉注释与字符串字面量——否则文档里的公式会被当成真代码。
-
-    （Rust 没有 Python 的 `//` 与 `/* */` 之外的第三种注释；但宏里的 doc 注释
-    `///` 会被 `//` 规则一并吃掉，正好。）
-    """
-    text = _BLOCK_COMMENT.sub(" ", text)
-    text = _LINE_COMMENT.sub(" ", text)
-    return _RUST_STRING.sub('""', text)
 
 
 def _numeric_mult_violations(path: Path) -> list[str]:
@@ -111,27 +79,6 @@ def test_no_second_limit_price_formula_in_ast():
         offenders.extend(_numeric_mult_violations(path))
     assert not offenders, (
         "涨停价只能由 utils/price.py 实现，以下位置出现第二套公式：\n" + "\n".join(offenders)
-    )
-
-
-_RUST_MULT = re.compile(r"\*\s*(" + "|".join(str(v) for v in sorted(BANNED_INTS)) + r")\b")
-
-
-def test_no_second_limit_price_formula_in_rust():
-    """Rust 侧同样禁止硬编码板块比例（乘数形态）。
-
-    Rust 的合法写法是 `pct` 由 board_pct_milli 给出、再进 `(x*(1000+pct)+500)/1000`，
-    全文不该出现 110/120/130/1100/1200 这类被直接乘上去的字面量。
-    """
-    offenders: list[str] = []
-    for path in _iter_rust_files():
-        text = _strip_rust_comments_and_strings(path.read_text(encoding="utf-8"))
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if _RUST_MULT.search(line):
-                offenders.append(f"{path}:{lineno} 整数板比乘数 {line.strip()}")
-    assert not offenders, (
-        "涨停价板块比例只能由 board_pct_milli 给出，以下位置出现硬编码乘数：\n"
-        + "\n".join(offenders)
     )
 
 
@@ -222,57 +169,6 @@ def test_python_board_prefix_extraction_is_not_vacuous():
     bse = prefixes[300]
     assert "bj" in bse, f"北交所 30% 分支漏掉 akshare 的 bj 前缀：{bse}"
     assert any(p.startswith(("4", "8", "92")) for p in bse), f"北交所 30% 分支漏掉纯代码号段：{bse}"
-
-
-def _rust_board_pct_body() -> str:
-    """截出 Rust `board_pct_milli` 的**函数体**（不含其上方的文档注释）。
-
-    ⚠️ 必须限定在函数体内：早期版本直接对整个文件做子串搜索，结果被函数上方
-    解释「这里原本漏了 92」的那段文档注释里的 `"92"` 命中——门禁看起来是绿的，
-    实际把前缀删掉照样放行。注释里出现前缀名，正是本文件里最容易自我欺骗的地方。
-    """
-    src = RUST_INDICATORS.read_text(encoding="utf-8")
-    start = src.find("fn board_pct_milli")
-    assert start != -1, f"{RUST_INDICATORS} 里找不到 board_pct_milli"
-    end = src.find("\n}", start)
-    assert end != -1, "board_pct_milli 函数体没有正常闭合（缺行首 `}`）"
-    body = src[start:end]
-    return _LINE_COMMENT.sub(" ", _BLOCK_COMMENT.sub(" ", body))
-
-
-def _rust_literal_covers(body: str, prefix: str) -> bool:
-    """Rust 侧是否存在一个字符串字面量，按 starts_with 语义覆盖 prefix。
-
-    starts_with("30") 覆盖 "300"/"301"；starts_with("300") 也覆盖 "300"。
-    所以比较的是**前缀关系**，不是字面量逐字相等——CPT 把
-    ("30","68") 细化成 ("300","301","688","689") 时，Rust 侧无需跟着改。
-    """
-    literals = set(re.findall(r'"([^"]*)"', body)) | set(re.findall(r"'([^']*)'", body))
-    return any(lit and (prefix.startswith(lit) or lit.startswith(prefix)) for lit in literals)
-
-
-def test_rust_board_pct_covers_every_python_prefix():
-    """★2026-10-07 回归：Rust `board_pct_milli` 必须覆盖 Python 侧的前缀全集。
-
-    事故：北交所 2023-04 起启用 **920xxx** 号段，Python 判据是 `("4","8","92")`，
-    Rust 只抄了 `4`/`8` ⇒ 920xxx 落到 else 拿到主板 10%，涨停价直接算错三成。
-    两份实现各自「看起来都对」，没有任何测试比对过。
-
-    为什么在这里做**源码级**比对而不是跑 Rust 对账：`core_lib/emotion_core_rust.so`
-    是 gitignore 的构建产物，生产机上**没有 cargo、无法就地重建**，等 .so 重编前
-    这条门禁是唯一能立刻发现分歧的东西。.so 重建后另有 `tests/oracle` 兜底。
-    """
-    body = _rust_board_pct_body()
-    missing: list[str] = []
-    for pct, prefixes in _python_board_prefixes().items():
-        for prefix in prefixes:
-            if not _rust_literal_covers(body, prefix):
-                missing.append(f"{prefix!r} → {pct} 千分比")
-    assert not missing, (
-        "Rust indicators.rs 的 board_pct_milli 漏掉了 Python 侧已有的板块前缀：\n  "
-        + "\n  ".join(missing)
-        + "\n  （Rust 与 Python 必须逐前缀对等；920 = 北交所，漏了会按主板 10% 算涨停价）"
-    )
 
 
 def test_limit_price_functions_defined_once():

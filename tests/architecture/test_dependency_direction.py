@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import ast
 import importlib
-import re
 from pathlib import Path
 
 import pytest
@@ -34,8 +33,6 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "emotion_core"
 # 层级（低 → 高）。domain 全员可 import，不参与升降级判定。
 _LEVEL = {
     "utils": 0,
-    "core": 1,
-    "core_lib": 1,  # Rust 编译产物目录（只有 .so），与 core 同级
     "algorithms": 3,
     "data": 4,
     "services": 5,
@@ -252,32 +249,7 @@ def test_notify_seam_keeps_two_paths():
     assert "importlib.import_module" in src, "alerts.py 必须通过 importlib.import_module 动态选择"
 
 
-# ── 6. Rust core 不依赖 Python ───────────────────────────────────────────────
-def test_rust_core_does_not_depend_on_python():
-    """core/src/ 下的纯计算 .rs 文件不应在代码（非注释）中引用 emotion_core。
-
-    lib.rs 是 pyo3 binding 层（#[pymodule] 函数名必含 emotion_core），允许跳过。
-    纯计算模块（indicators/state/ladder/...）是 Rust 核心，不应知道 Python 模块路径。
-    """
-    core_dir = SRC / "core" / "src"
-    if not core_dir.exists():
-        pytest.skip("core/src 不存在（Rust 核心未编译）")
-    bad: list[tuple[str, int]] = []
-    for rs in core_dir.rglob("*.rs"):
-        if rs.name == "lib.rs":
-            continue  # pyo3 binding 层，函数名 emotion_core_rust 是必须的
-        for i, line in enumerate(rs.read_text(encoding="utf-8").splitlines(), 1):
-            code = re.split(r"//|/\*", line, maxsplit=1)[0]  # 去掉行注释
-            if "emotion_core" in code:
-                bad.append((str(rs.relative_to(SRC)), i))
-    if bad:
-        msg = "Rust core 纯计算层不应在代码中引用 emotion_core（pyo3 binding 层除外）：\n"
-        for f, ln in bad:
-            msg += f"  {f}:{ln}\n"
-        pytest.fail(msg)
-
-
-# ── 7. presentation 不写库 ───────────────────────────────────────────────────
+# ── 6. presentation 不写库 ───────────────────────────────────────────────────
 def test_presentation_is_read_only():
     """presentation 层只允许 query_df / connect_ro，禁止 execute / executemany / transaction。
     （docs §1：presentation 不写库）

@@ -83,7 +83,6 @@ from typing import Any
 import pandas as pd
 
 from emotion_core.algorithms import accelerate
-from emotion_core.core import emotion_core_rust as _rust
 from emotion_core.utils.config import CONFIG
 from emotion_core.utils.db import query_df
 
@@ -123,23 +122,23 @@ def _series(end: date, n: int, exchange_only: bool) -> list[int]:
 
 
 def g1_height_expanding(trade_date: date) -> tuple[Status, str]:
-    """G1 可交易高度扩张：近 N 日 H 单调不降且至少一日上升。
-    ★ 判定逻辑由 Rust 实现（ecosystem.rs::g1_height_expanding）。"""
+    """G1 可交易高度扩张：近 N 日 H 单调不降且至少一日上升。"""
     hs = _series(trade_date, DRAGON_H_EXPAND_DAYS, True)
     if len(hs) < DRAGON_H_EXPAND_DAYS:
         return None, f"H 序列仅 {len(hs)} 日，不足 {DRAGON_H_EXPAND_DAYS}"
-    ok, note = _rust.g1_height_expanding(hs, DRAGON_H_EXPAND_DAYS)
-    return ok, note
+    ok = all(hs[i + 1] >= hs[i] for i in range(len(hs) - 1)) and hs[-1] > hs[0]
+    return ok, f"H {'→'.join(str(v) for v in hs)}"
 
 
 def g4_headroom(trade_date: date) -> tuple[Status, str]:
-    """G4 胜者上方有空间：H <= 近 N 日最高 - HEADROOM。
-    ★ 判定逻辑由 Rust 实现（ecosystem.rs::g4_headroom）。"""
+    """G4 胜者上方有空间：H <= 近 N 日最高 - HEADROOM。"""
     hs = _series(trade_date, DRAGON_HEIGHT_REF_WINDOW, True)
     if len(hs) < DRAGON_HEIGHT_REF_WINDOW // 2:
         return None, f"参照窗口仅 {len(hs)} 日"
-    ok, note = _rust.g4_headroom(hs, DRAGON_G4_HEADROOM, DRAGON_HEIGHT_REF_WINDOW)
-    return ok, note
+    h = hs[-1]
+    max_ref = max(hs)
+    ok = h <= max_ref - DRAGON_G4_HEADROOM
+    return ok, f"H={h} 近{DRAGON_HEIGHT_REF_WINDOW}日最高={max_ref}"
 
 
 def g2_theme_ladder(trade_date: date) -> tuple[Status, str]:
@@ -185,8 +184,7 @@ def g2_theme_ladder(trade_date: date) -> tuple[Status, str]:
 
 
 def g3_break_feedback(trade_date: date) -> tuple[Status, str]:
-    """G3 断板负反馈温和：最高层晋级失败股近 N 日平均跌幅 > 阈值。
-    ★ 判定逻辑由 Rust 实现（ecosystem.rs::g3_break_feedback）。"""
+    """G3 断板负反馈温和：最高层晋级失败股近 N 日平均跌幅 > 阈值。"""
     df = query_df(
         "SELECT fail_perf FROM promotion_day"
         " WHERE date <= %s AND fail_perf IS NOT NULL"
@@ -197,19 +195,17 @@ def g3_break_feedback(trade_date: date) -> tuple[Status, str]:
     if len(df) < 2:
         return None, f"断板反馈样本 {len(df)} 不足"
     perfs = [float(v) for v in df["fail_perf"].tolist()]
-    ok, note = _rust.g3_break_feedback(perfs, DRAGON_G3_MIN_PERF)
-    return ok, note
+    avg_r = round(sum(perfs) / len(perfs), 2)
+    return avg_r > DRAGON_G3_MIN_PERF, f"最高层失败股均涨幅 {avg_r:.1f}%"
 
 
 def b1_acceleration(trade_date: date, accel_hit: bool) -> tuple[Status, str]:
-    """B1 加速事件命中（§1.11）。★ Rust: ecosystem.rs::b1_acceleration。"""
-    ok, note = _rust.b1_acceleration(accel_hit)
-    return ok, note
+    """B1 加速事件命中（§1.11）。"""
+    return accel_hit, "加速事件命中" if accel_hit else "无加速事件"
 
 
 def b2_oneword_made(trade_date: date, a3_hit: bool) -> tuple[Status, str]:
-    """B2 名义高度主要由一字制造：A3 命中且当日最大背离达标。
-    ★ 判定逻辑由 Rust 实现（ecosystem.rs::b2_oneword_made）。"""
+    """B2 名义高度主要由一字制造：A3 命中且当日最大背离达标。"""
     if not a3_hit:
         return False, "A3 未命中"
     df = query_df("SELECT max(divergence) d FROM promotion_day WHERE date = %s", (trade_date,))
@@ -217,8 +213,7 @@ def b2_oneword_made(trade_date: date, a3_hit: bool) -> tuple[Status, str]:
     if d is None or pd.isna(d):
         return None, "背离度无数据"
     d = float(d)
-    ok, note = _rust.b2_oneword_made(a3_hit, d)
-    return ok, note
+    return d >= DRAGON_B2_DIVERGENCE, f"最大背离 {d:.2f}"
 
 
 def _tradable_theme_members(trade_date: date) -> list[tuple[str, str | None, int]]:
@@ -310,24 +305,31 @@ FROM tops t JOIN nxt n ON n.code = t.code AND n.date = t.date"""
 
 
 def b3_next_day_dump(trade_date: date, mode: str = "live") -> tuple[Status, str]:
-    """B3 胜出次日即核按钮：近 N 日 sole_top 次日平均跌幅 < 阈值。
-    ★ 判定逻辑由 Rust 实现（ecosystem.rs::b3_next_day_dump）。"""
+    """B3 胜出次日即核按钮：近 N 日 sole_top 次日平均跌幅 < 阈值。"""
     bound = trade_date if mode == "live" else trade_date + timedelta(days=3)
     df = query_df(_B3_SQL, (trade_date, DRAGON_FEEDBACK_LOOKBACK, bound))
     p, c = df["p"].iloc[0], int(df["c"].iloc[0] or 0)
     if c < 2 or p is None or pd.isna(p):
         return None, f"胜出者次日样本 {c} 不足"
     p = round(float(p), 2)
-    ok, note = _rust.b3_next_day_dump(p, c, DRAGON_B3_MAX_PERF, mode)
-    return ok, note
+    note = (
+        f"近{c}次胜出次日均涨幅 {p}%（复盘态：读到次日收盘，当日实盘不可见）"
+        if mode != "live"
+        else f"近{c}次胜出次日均涨幅 {p}%"
+    )
+    return p < DRAGON_B3_MAX_PERF, note
 
 
 def _verdict(goods: list, bads: list) -> str:
-    """分级裁决（B 方案）：核心全真 + 无不利成立 + 无有利被证伪 → FAVORABLE。
-    ★ 判定逻辑由 Rust 实现（ecosystem.rs::verdict）。"""
-    rust_goods = [(n, s, t) for n, s, t in goods]
-    rust_bads = [(n, s, t) for n, s, t in bads]
-    return _rust.verdict(rust_goods, rust_bads)
+    """分级裁决（B 方案）：核心全真 + 无不利成立 + 无有利被证伪 → FAVORABLE。"""
+    if any(s is True for _, s, _ in bads):
+        return "UNFAVORABLE"
+    if any(s is False for _, s, _ in goods):
+        return "NEUTRAL"
+    core_statuses = [s for n, s, _ in goods if n.startswith(DRAGON_CORE_GOODS)]
+    if core_statuses and all(s is True for s in core_statuses):
+        return "FAVORABLE"
+    return "NEUTRAL"
 
 
 def rate(trade_date: date, accel: tuple[bool, str, dict] | None = None, mode: str = "live") -> dict:
@@ -411,8 +413,7 @@ def run_range(start: date, end: date, *, persist_fn: Callable[[date, str, str, s
 
 
 def ladder_health(trade_date: date) -> dict:
-    """梯队健康度：连板高度 / 梯队家数 / 断层。
-    ★ 聚合逻辑由 Rust 实现（ecosystem.rs::ladder_health）。"""
+    """梯队健康度：连板高度 / 梯队家数 / 断层。"""
     df = query_df(
         "SELECT code, cont_days, is_exchange, is_sole_top FROM ladder_day"
         " WHERE date = %s ORDER BY cont_days DESC, code",
@@ -433,27 +434,34 @@ def ladder_health(trade_date: date) -> dict:
             "sole_top": None,
             "top_group": [],
         }
-    h = _rust.ladder_health(rows)
+    groups: dict[int, int] = {}
+    for _, cont, _, _ in rows:
+        groups[cont] = groups.get(cont, 0) + 1
+    height_nominal = max(groups)
+    ex_levels = [cont for _, cont, is_ex, _ in rows if is_ex]
+    height_exchange = max(ex_levels) if ex_levels else None
+    if height_exchange is not None:
+        ex_set = set(ex_levels)
+        gaps = [lv for lv in range(2, height_exchange + 1) if lv not in ex_set]
+        top_group = [code for code, cont, is_ex, _ in rows if is_ex and cont == height_exchange]
+    else:
+        gaps = []
+        top_group = []
+    sole_top = next((code for code, _, _, is_sole in rows if is_sole), None)
     return {
         "date": trade_date,
-        "rows": h.rows,
-        "height_nominal": h.height_nominal,
-        "height_exchange": h.height_exchange,
-        "groups": _unpack_groups(h),
-        "gaps": list(h.gaps),
-        "sole_top": h.sole_top,
-        "top_group": list(h.top_group),
+        "rows": len(rows),
+        "height_nominal": height_nominal,
+        "height_exchange": height_exchange,
+        "groups": dict(sorted(groups.items(), reverse=True)),
+        "gaps": gaps,
+        "sole_top": sole_top,
+        "top_group": top_group,
     }
 
 
-def _unpack_groups(h: object) -> dict[int, int]:
-    """Rust LadderHealth groups_keys/groups_vals → dict[int, int]（降序）。"""
-    return dict(sorted(zip(h.groups_keys, h.groups_vals, strict=False), reverse=True))
-
-
 def promotion_strength(trade_date: date, prior: list | None = None) -> dict:
-    """晋级强度：分层晋级率 + 连板持续性（环比）。
-    ★ 聚合逻辑由 Rust 实现（ecosystem.rs::promotion_strength）。"""
+    """晋级强度：分层晋级率 + 连板持续性（环比）。"""
     df = query_df(
         "SELECT layer, promote_nominal, promote_exchange, rate_nominal,"
         " rate_exchange, divergence, fail_perf FROM promotion_day"
@@ -461,41 +469,38 @@ def promotion_strength(trade_date: date, prior: list | None = None) -> dict:
         (trade_date,),
     )
     prior_rates = {str(r["layer"]): r.get("rate_exchange") for r in (prior or [])}
-    prior_list = [(layer, rate) for layer, rate in prior_rates.items()]
-    rust_layers = []
+    layers_out = []
+    deep: dict[str, Any] | None = None
     for _, r in df.iterrows():
         layer = str(r["layer"])
+        rate_nom = None if pd.isna(r["rate_nominal"]) else float(r["rate_nominal"])
         rate_ex = None if pd.isna(r["rate_exchange"]) else float(r["rate_exchange"])
-        rust_layers.append(
-            (
-                layer,
-                int(r["promote_nominal"] or 0),
-                int(r["promote_exchange"] or 0),
-                None if pd.isna(r["rate_nominal"]) else float(r["rate_nominal"]),
-                rate_ex,
-                None if pd.isna(r["divergence"]) else float(r["divergence"]),
-                None if pd.isna(r["fail_perf"]) else float(r["fail_perf"]),
-            )
+        div = None if pd.isna(r["divergence"]) else float(r["divergence"])
+        fp = None if pd.isna(r["fail_perf"]) else float(r["fail_perf"])
+        prior_ex = prior_rates.get(layer)
+        delta = (
+            round(rate_ex - prior_ex, 4)
+            if (rate_ex is not None and prior_ex is not None)
+            else None
         )
-    ps = _rust.promotion_strength(rust_layers, prior_list)
-    layers_out = [
-        {
-            "layer": layer.layer,
-            "promote_nominal": layer.promote_nominal,
-            "promote_exchange": layer.promote_exchange,
-            "rate_nominal": layer.rate_nominal,
-            "rate_exchange": layer.rate_exchange,
-            "divergence": layer.divergence,
-            "fail_perf": layer.fail_perf,
-            "delta_exchange": layer.delta_exchange,
+        item = {
+            "layer": layer,
+            "promote_nominal": int(r["promote_nominal"] or 0),
+            "promote_exchange": int(r["promote_exchange"] or 0),
+            "rate_nominal": rate_nom,
+            "rate_exchange": rate_ex,
+            "divergence": div,
+            "fail_perf": fp,
+            "delta_exchange": delta,
         }
-        for layer in ps.layers
-    ]
+        if rate_ex is not None:
+            deep = item
+        layers_out.append(item)
     return {
         "date": trade_date,
         "layers": layers_out,
-        "deep_layer": ps.deep_layer,
-        "deep_rate_nominal": ps.deep_rate_nominal,
-        "deep_rate_exchange": ps.deep_rate_exchange,
-        "deep_delta_exchange": ps.deep_delta_exchange,
+        "deep_layer": deep["layer"] if deep else None,
+        "deep_rate_nominal": deep["rate_nominal"] if deep else None,
+        "deep_rate_exchange": deep["rate_exchange"] if deep else None,
+        "deep_delta_exchange": deep["delta_exchange"] if deep else None,
     }
