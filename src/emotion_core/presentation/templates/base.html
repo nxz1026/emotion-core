@@ -9,7 +9,10 @@
 <body>
     <header class="header">
         <div class="container">
-            <a href="{{ base_path }}/{{ date_query }}" class="brand">Emotion Core</a>
+            <div class="brand-group">
+                <a href="{{ base_path }}/{{ date_query }}" class="brand">Emotion Core</a>
+                <a href="/portal/" class="portal-back">门户</a>
+            </div>
             <nav class="nav">
                 <a href="{{ base_path }}/{{ date_query }}" {% if active_layer == "intuitive" %}class="active"{% endif %}>直观</a>
                 <a href="{{ base_path }}/logic{{ date_query }}" {% if active_layer == "logic" %}class="active"{% endif %}>逻辑</a>

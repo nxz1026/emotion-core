@@ -2,15 +2,15 @@
 {% block title %}直观层 · {{ banner.selected_iso }}{% endblock %}
 {% block content %}
 <div class="card">
-    <h1>市场结论 · {{ banner.selected_iso }}（周{{ banner.weekday }}）</h1>
-    <p class="lead">市场处于 <strong>{{ phase }}</strong> 阶段 —— {{ phase_desc }}
+    <div class="card-head">
+        <h1>{{ banner.selected_iso }}（周{{ banner.weekday }}）</h1>
         {% if banner.is_latest %}<span class="badge badge-success">最新快照</span>
-        {% else %}<span class="badge badge-warning">历史回看</span>{% endif %}</p>
+        {% else %}<span class="badge badge-warning">历史回看</span>{% endif %}
+    </div>
+    <p class="lead">市场处于 <strong>{{ phase }}</strong> 阶段 — {{ phase_desc }}</p>
     {% if neg_exp and neg_exp.n > 0 %}
-    <p class="warning-box" style="margin-top:0.5rem">
-        ⚠️ 历史回溯：信号次日开盘买入平均收益 <strong>{{ neg_exp.mean }}%</strong>
-        （中位数 {{ neg_exp.median }}%，样本 {{ neg_exp.n }}，胜率 {{ neg_exp.hit_rate }}%）
-        —— 负期望，本页推荐仅为信号展示，非买入建议。
+    <p class="warning-box">
+        历史回溯：盘后信号次日开盘买入均值 <strong>{{ neg_exp.mean }}%</strong>（中位 {{ neg_exp.median }}%，n={{ neg_exp.n }}，胜率 {{ neg_exp.hit_rate }}%）— 仅作情绪观测，不出买点。
     </p>
     {% endif %}
     <div class="stats">
@@ -27,24 +27,39 @@
     </div>
 </div>
 
+{# Phase 2：盘中首板（Owner 层观测，与奎爷层并排不混排） #}
+<div class="card owner-card" id="trigger-card" style="display:none">
+    <div class="card-head">
+        <h2>盘中首板观测 <span class="badge badge-neutral">Owner 层</span></h2>
+        <span class="muted" id="trigger-window"></span>
+    </div>
+    <div class="stats" id="trigger-stats"></div>
+    <p class="trigger-meta" id="trigger-meta"></p>
+</div>
+
 <div class="card">
-    <h2>当日观察名单 <span class="muted">{{ banner.selected_iso }}</span></h2>
+    <div class="card-head">
+        <h2>观察名单</h2>
+        <span class="muted">{{ banner.selected_iso }}</span>
+    </div>
     {% if recommendations %}
     <ul class="recommend-list">
         {% for s in recommendations %}
         <li>
             <a href="{{ base_path }}/stock?code={{ s.code }}&date={{ banner.selected_iso }}">
-                <code>{{ s.code }}</code>{{ s.name or "" }}
-                {% if s.cont_days %}· {{ s.cont_days }}板{% endif %}
+                <code>{{ s.code }}</code> {{ s.name or "" }}
+                {% if s.cont_days %}<span class="muted">· {{ s.cont_days }}板</span>{% endif %}
             </a>
-            <span class="muted">点开看个股诊断</span>
+            <span class="fb-actions">
+                <button type="button" class="btn btn-sm" onclick="logFeedback('{{ s.code }}','ADOPT',this)">采纳</button>
+                <button type="button" class="btn btn-sm" onclick="logFeedback('{{ s.code }}','SKIP',this)">跳过</button>
+                <a class="btn-link" href="{{ base_path }}/stock?code={{ s.code }}&date={{ banner.selected_iso }}">诊断 ›</a>
+            </span>
         </li>
         {% endfor %}
     </ul>
     {% else %}
-    <p class="muted">该快照日<strong>没有观察记录</strong>：{{ no_buy_reason }}</p>
-    <p class="muted"><code>signal</code> 表当日 {{ signal_counts.day }} 行、
-        全表 <strong>{{ signal_counts.total }} 行</strong>（含 SECONDARY 观察信号）。</p>
+    <p class="muted">该快照日<strong>没有观察记录</strong>：{{ no_buy_reason }}（<code>signal</code> 当日 {{ signal_counts.day }} 行 / 全表 {{ signal_counts.total }} 行）</p>
     <form class="stock-form" action="{{ base_path }}/stock" method="get">
         <input type="hidden" name="date" value="{{ banner.selected_iso }}">
         <input type="text" name="code" placeholder="输入股票代码或名称，例如 601811">
@@ -52,10 +67,8 @@
     </form>
     {% endif %}
 
-    {# R58-5：次级观察（SECONDARY / RECOMMEND）top10，点击 <details> 展开 checklist #}
     {% if observation_signals %}
-    <h3 style="margin-top:1rem">次级观察 · TOP {{ observation_signals|length }}</h3>
-    <p class="muted" style="margin-top:0.25rem">RECOMMEND（准买入）排前，SECONDARY（观察）排后；点击行展开 5 条件 + buy_window。</p>
+    <h3 style="margin-top:16px">次级观察 · TOP {{ observation_signals|length }}</h3>
     <ul class="observation-list">
         {% for s in observation_signals %}
         <li>
@@ -64,7 +77,7 @@
                     <span class="badge {% if s.action == 'RECOMMEND' %}badge-warning{% else %}badge-muted{% endif %}">{{ s.action }}</span>
                     <a href="{{ base_path }}/stock?code={{ s.code }}&date={{ banner.selected_iso }}"><code>{{ s.code }}</code></a>
                     <span class="muted">{{ s.name or "" }}{% if s.cont_days %} · {{ s.cont_days }}板{% endif %}</span>
-                    <span class="muted">· buy_window={{ s.buy_window or "—" }}</span>
+                    <span class="muted">· {{ s.buy_window or "—" }}</span>
                 </summary>
                 <div class="checklist">
                     {% if s.checklist is mapping %}
@@ -87,13 +100,15 @@
         {% endfor %}
     </ul>
     {% endif %}
+
+    <div class="weekly-bar" id="weekly-feedback" style="display:none"></div>
 </div>
 
 <div class="card">
-    <h2>当日最高板梯队 <span class="muted">{{ banner.selected_iso }}</span></h2>
-    <p class="muted">数据视图（由 <code>derived_bar</code> 按当日现算），<strong>不是决策输出</strong>{% if signal_counts.ladder_total == 0 %}：
-        `ladder_day` 表当前 {{ signal_counts.ladder_total }} 行（未有产出），所以这里给的是"当日实际最强的票"{% endif %}，
-        供你按快照日回看与点进个股诊断。</p>
+    <div class="card-head">
+        <h2>当日最高板梯队</h2>
+        <span class="muted">{{ banner.selected_iso }}</span>
+    </div>
     {% if top_ladder %}
     <div class="table-scroll">
         <table class="data-table">
@@ -102,7 +117,7 @@
             <tbody>
                 {% for r in top_ladder %}
                 <tr>
-                    <td>{{ r.code }}</td>
+                    <td><code>{{ r.code }}</code></td>
                     <td>{{ r.name }}</td>
                     <td>{{ r.cont_days }}</td>
                     <td>{% if r.is_one_word %}是{% else %}—{% endif %}</td>
@@ -116,7 +131,71 @@
         </table>
     </div>
     {% else %}
-    <p class="muted">该快照日没有涨停数据（<code>derived_bar</code> 无行）。</p>
+    <p class="muted">该快照日无涨停数据（<code>derived_bar</code> 无行）。</p>
     {% endif %}
 </div>
+
+<script>
+(function() {
+  const base = "{{ base_path }}";
+  const snapDate = "{{ banner.selected_iso }}";
+
+  fetch(base + "/api/trigger/stats?date=" + encodeURIComponent(snapDate))
+    .then(r => r.ok ? r.json() : null)
+    .then(d => {
+      if (!d || !d.ok || !d.stats || !d.stats.settled) return;
+      const s = d.stats;
+      const card = document.getElementById("trigger-card");
+      document.getElementById("trigger-window").textContent = s.start_date + " ~ " + s.end_date + " · " + s.days + " 日";
+      const avgCls = (s.avg_ret || 0) >= 0 ? "up" : "down";
+      const sealCls = (s.seal_rate || 0) >= 71 ? "success" : "warning";
+      document.getElementById("trigger-stats").innerHTML =
+        `<div class="stat"><div class="stat-label">已结算样本</div><div class="stat-value">${s.settled}</div></div>` +
+        `<div class="stat"><div class="stat-label">每笔均值(费后)</div><div class="stat-value ${avgCls}">${s.avg_ret > 0 ? "+" : ""}${s.avg_ret}%</div></div>` +
+        `<div class="stat"><div class="stat-label">封住率(盈亏线71%)</div><div class="stat-value ${sealCls}">${s.seal_rate}%</div></div>` +
+        `<div class="stat"><div class="stat-label">按日 t 值</div><div class="stat-value">${s.daily_t_stat ?? "—"}</div></div>`;
+      const gateTxt = s.gate_days_left === 0 ? "已满 3 个月门禁" : ("距 3 个月门禁还剩 " + s.gate_days_left + " 天");
+      document.getElementById("trigger-meta").textContent =
+        "中位 " + s.median_ret + "% · 封住组 +" + s.sealed_avg_ret + "% / 炸板组 " + s.broke_avg_ret + "% · " + gateTxt + "（涨停价理论成交，待排队校准）";
+      card.style.display = "";
+    }).catch(() => {});
+
+  fetch(base + "/api/feedback/weekly?days=7")
+    .then(r => r.ok ? r.json() : null)
+    .then(d => {
+      if (!d || !d.ok || !d.weekly) return;
+      const w = d.weekly;
+      const el = document.getElementById("weekly-feedback");
+      el.innerHTML =
+        `<span><strong>近7日反馈</strong></span>` +
+        `<span>采纳 ${w.adopted_count} 笔（均值 ${w.my_adopted.avg_ret ?? "—"}%）</span>` +
+        `<span>跳过 ${w.skipped_count} 笔（均值 ${w.my_skipped.avg_ret ?? "—"}%）</span>` +
+        `<span>系统首板 ${w.system_trigger.n} 笔（均值 ${w.system_trigger.avg_ret ?? "—"}%）</span>`;
+      el.style.display = "flex";
+    }).catch(() => {});
+
+  window.logFeedback = function(code, decision, btn) {
+    let payload = { for_date: snapDate, code: code, decision: decision, source_type: "mainline" };
+    if (decision === "ADOPT") {
+      const px = window.prompt("输入成交价（元，可留空）：", "");
+      if (px === null) return;
+      if (px.trim()) payload.fill_price = parseFloat(px.trim());
+    } else {
+      const reason = window.prompt("跳过原因（如 排不上队 / 风控放弃，可留空）：", "");
+      if (reason === null) return;
+      payload.skip_reason = reason.trim();
+    }
+    fetch(base + "/api/feedback/trade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(r => r.json()).then(res => {
+      if (res && res.ok) {
+        btn.textContent = decision === "ADOPT" ? "已采纳 ✓" : "已跳过";
+        btn.disabled = true;
+      }
+    }).catch(() => {});
+  };
+})();
+</script>
 {% endblock %}
