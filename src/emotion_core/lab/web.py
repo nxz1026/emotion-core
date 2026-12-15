@@ -269,6 +269,20 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if path == "/":
                 self._send(200, _render("lab_index.html", _ctx()))
+            elif path == "/api/lab/strategies":
+                conn = labdb.connect_lab()
+                try:
+                    rows = [
+                        v
+                        for v in _all_variants(conn)
+                        if str(v.get("variant_id", "")).startswith("strat:")
+                    ]
+                finally:
+                    conn.close()
+                payload = json.dumps(
+                    {"ok": True, "strategies": rows}, ensure_ascii=False, default=str
+                ).encode()
+                self._send(200, payload, "application/json; charset=utf-8")
             elif path.startswith("/lab/variant/"):
                 vid = path.rsplit("/", 1)[-1]
                 conn = labdb.connect_lab()

@@ -40,6 +40,8 @@ READ_TABLES: frozenset[str] = frozenset(
         "trade_calendar",
         "stock_basic",
         "promotion_day",
+        "strategy_signal",
+        "trigger_log",
     }
 )
 

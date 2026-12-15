@@ -429,7 +429,14 @@ def run_for_date(trade_date: date, codes: list[str] | None = None) -> int:
         log.info("策略观察已关闭：%s", trade_date)
         return 0
 
-    skills = [s for s in load_strategies(STRATEGY_DIR) if s.enabled]
+    disabled = {
+        x.strip()
+        for x in os.environ.get("EC_STRATEGY_DISABLED", "").split(",")
+        if x.strip()
+    }
+    skills = [s for s in load_strategies(STRATEGY_DIR) if s.enabled and s.name not in disabled]
+    if disabled:
+        log.info("strategy: EC_STRATEGY_DISABLED 跳过 %s", sorted(disabled))
     explicit_codes = codes is not None
     if codes is None:
         codes = build_universe(trade_date)

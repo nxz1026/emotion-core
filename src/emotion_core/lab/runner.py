@@ -16,7 +16,7 @@ import sys
 from datetime import date
 
 from emotion_core.lab import db as labdb
-from emotion_core.lab import notify, panel, score, search
+from emotion_core.lab import notify, panel, score, search, strategy_score
 from emotion_core.utils.dates import today_sh
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         out["win_rate"],
         out["lcb"],
     )
+    strat_rows = strategy_score.run(persist=not args.dry_run)
+    log.info("LLM 策略评估：%d 条口径结果", len(strat_rows))
     if args.no_search:
         return 0
 

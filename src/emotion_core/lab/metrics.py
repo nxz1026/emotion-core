@@ -123,6 +123,63 @@ def caliber_b_ret(
     }
 
 
+def caliber_a_ret(
+    *,
+    code: str,
+    base_close: float | None,
+    t1_open: float | None,
+    t1_low: float | None,
+    t1_close: float | None,
+    t1_volume: float | None,
+    exit_open: float | None,
+    prev_close_before_exit: float | None = None,
+    exit_close: float | None = None,
+    roll_open: float | None = None,
+) -> dict[str, Any]:
+    """通用可执行口径 A（Phase 3）：T+1 开盘买入，持有至目标日开盘卖出（扣双边 0.15% 费）。
+
+    - 若 T+1 一字涨停封死（open/low >= 涨停价）或零量，记未成交（filled=False, ret_pct=0.0）。
+    - 若目标卖出日一字跌停封死，顺延一日开盘（rolled=True）。
+    """
+    empty = {"entry_px": None, "exit_px": None, "ret_pct": None, "filled": None, "rolled": None}
+    if not base_close or base_close <= 0 or not t1_open or t1_open <= 0:
+        return empty
+
+    limit_up = limit_up_price_cents(int(round(base_close * 100)), code) / 100.0
+    one_word_up = (
+        t1_open >= limit_up - 1e-9
+        and (t1_low is not None and t1_low >= limit_up - 1e-9)
+    )
+    if one_word_up or (t1_volume or 0) <= 0:
+        return {
+            "entry_px": round(t1_open, 3),
+            "exit_px": None,
+            "ret_pct": 0.0,
+            "filled": False,
+            "rolled": False,
+        }
+
+    if not exit_open or exit_open <= 0:
+        return {**empty, "filled": True}
+
+    actual_exit, rolled = exit_open, False
+    if prev_close_before_exit and prev_close_before_exit > 0 and exit_close:
+        ld = limit_down_price_cents(int(round(prev_close_before_exit * 100)), code) / 100.0
+        if exit_open <= ld + 1e-9 and exit_close <= ld + 1e-9:
+            if not roll_open or roll_open <= 0:
+                return {**empty, "filled": True}
+            actual_exit, rolled = roll_open, True
+
+    ret = (actual_exit / t1_open - 1.0 - FEE) * 100.0
+    return {
+        "entry_px": round(t1_open, 3),
+        "exit_px": round(actual_exit, 3),
+        "ret_pct": round(ret, 3),
+        "filled": True,
+        "rolled": rolled,
+    }
+
+
 def per_signal(
     rows: Iterable[dict[str, Any]], *, count_unfilled_as_zero: bool = True
 ) -> list[float]:
