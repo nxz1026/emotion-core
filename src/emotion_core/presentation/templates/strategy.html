@@ -2,45 +2,68 @@
 {% block title %}策略评估与观察{% endblock %}
 {% block content %}
 
-{# ── 上半区：Lab 真实收益绩效榜（Phase 3，先看谁赚钱再看当日信号） ── #}
-<section class="card">
-    <div class="card-head">
-        <div>
-            <h2 style="margin-bottom:2px">LLM 策略绩效榜 <span class="badge badge-neutral">Lab 双口径实测</span></h2>
-            <span class="muted">点击任意策略行可直接过滤下方当日观察信号 · 标灰为样本不足（n&lt;30）或建议停用</span>
+{# ── 1. 顶部策略总览 KPI 带 ── #}
+<section class="masthead">
+    <div>
+        <div class="masthead-eyebrow">
+            <span class="phase-pill">LLM 策略评估台</span>
+            <span class="muted">Lab 双口径同台实测 · 点击策略行即联动过滤下方当日信号</span>
         </div>
-        <div class="seg-tabs" role="tablist" aria-label="收益口径切换">
-            <button type="button" class="seg-btn active" data-cal="a" onclick="switchCaliber('a')">口径 A（次日开盘→T+3）</button>
-            <button type="button" class="seg-btn" data-cal="b" onclick="switchCaliber('b')">口径 B（打板触及）</button>
-        </div>
+        <h1 class="masthead-title">策略绩效与信号筛选</h1>
     </div>
-    <div class="table-scroll" style="max-height:300px">
+    <div class="seg-tabs" role="tablist" aria-label="收益口径切换">
+        <button type="button" class="seg-btn active" data-cal="a" onclick="switchCaliber('a')">口径 A（次日开盘→T+3）</button>
+        <button type="button" class="seg-btn" data-cal="b" onclick="switchCaliber('b')">口径 B（打板触及）</button>
+    </div>
+</section>
+
+<section class="kpi-strip" id="strat-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    <div class="kpi-cell"><span class="kpi-label">评估策略数</span><strong class="kpi-num" id="sk-total">—</strong></div>
+    <div class="kpi-cell"><span class="kpi-label">正期望策略</span><strong class="kpi-num up" id="sk-pos">—</strong></div>
+    <div class="kpi-cell"><span class="kpi-label">触发建议停用</span><strong class="kpi-num down" id="sk-ret">—</strong></div>
+    <div class="kpi-cell"><span class="kpi-label">累计评估样本</span><strong class="kpi-num" id="sk-samples">—</strong></div>
+</section>
+
+{# ── 2. 带正负双向柱状图（Diverging Bar）的 Lab 绩效榜 ── #}
+<section class="card" style="margin-bottom:20px">
+    <div class="card-head">
+        <h2>策略费后期望排行</h2>
+        <button type="button" class="btn btn-sm" id="clearStratFilter" style="display:none" onclick="filterByStrategy('')">清除策略筛选 ✕</button>
+    </div>
+    <div class="table-scroll" style="max-height:340px">
         <table class="data-table">
             <thead>
                 <tr>
                     <th>策略</th>
+                    <th>费后期望分布（红正 / 绿负）</th>
+                    <th>均值</th>
                     <th>样本 n</th>
                     <th>成交率</th>
-                    <th>费后期望</th>
                     <th>胜率</th>
                     <th>置信下界</th>
-                    <th>门禁状态</th>
+                    <th>门禁</th>
                 </tr>
             </thead>
             <tbody id="labStrategyRows">
-                <tr><td colspan="7" class="muted">加载 Lab 评估数据…</td></tr>
+                <tr><td colspan="8" class="muted">加载 Lab 评估数据…</td></tr>
             </tbody>
         </table>
     </div>
 </section>
 
-{# ── 下半区：当日策略观察信号（紧凑单行筛选条 + 可展开证据） ── #}
+{# ── 3. 当日策略观察信号 + BUY/WATCH/PASS 快捷过滤胶囊 ── #}
 <section class="card">
     <div class="card-head">
         <h2>当日观察信号 <span class="muted" id="strategyDateLabel">{{ prefill_date or '—' }}</span></h2>
         <span class="muted" id="note">加载中…</span>
     </div>
     <div class="strategy-controls" style="margin-bottom:14px">
+        <div class="seg-tabs" role="group" aria-label="动作快捷筛选">
+            <button type="button" class="seg-btn active" data-act="" onclick="switchAction('')">全部</button>
+            <button type="button" class="seg-btn" data-act="BUY" onclick="switchAction('BUY')">BUY</button>
+            <button type="button" class="seg-btn" data-act="WATCH" onclick="switchAction('WATCH')">WATCH</button>
+            <button type="button" class="seg-btn" data-act="PASS" onclick="switchAction('PASS')">PASS</button>
+        </div>
         <select id="strategySelect"><option value="">全部策略</option></select>
         <input id="strategyFilter" type="search" placeholder="筛选代码、名称、理由…" aria-label="筛选策略结果">
         <select id="sortSelect" aria-label="选择排序字段">
@@ -85,9 +108,12 @@ const sortDirectionButton = document.getElementById('sortDirectionButton');
 const tableBody = document.getElementById('strategyRows');
 const labBody = document.getElementById('labStrategyRows');
 const note = document.getElementById('note');
+const clearBtn = document.getElementById('clearStratFilter');
+
 let currentItems = [];
 let labItems = [];
 let activeCal = 'a';
+let activeAction = '';
 let sortKey = 'score';
 let sortDirection = 'desc';
 const sortLabels = {strategy:'策略',code:'代码',stock_name:'股票名称',action:'动作',score:'评分',confidence:'置信',reason:'理由',model:'模型'};
@@ -100,30 +126,47 @@ function fmtPct(v){if(v==null)return'—';const n=Number(v);return (n>0?'+':'')+
 function renderLabBoard() {
     const suffix = ':caliber_' + activeCal;
     const rows = labItems.filter(r => String(r.variant_id || '').endsWith(suffix));
+    document.getElementById('sk-total').textContent = rows.length;
+    document.getElementById('sk-pos').textContent = rows.filter(r => Number(r.expectancy || 0) > 0).length;
+    document.getElementById('sk-ret').textContent = rows.filter(r => r.status === 'retired').length;
+    document.getElementById('sk-samples').textContent = rows.reduce((a, r) => a + (Number(r.n) || 0), 0);
+
     if (!rows.length) {
-        labBody.innerHTML = '<tr><td colspan="7" class="muted">该口径暂无 Lab 评估记录</td></tr>';
+        labBody.innerHTML = '<tr><td colspan="8" class="muted">该口径暂无 Lab 评估记录</td></tr>';
         return;
     }
+    const maxAbs = Math.max(1.0, ...rows.map(r => Math.abs(Number(r.expectancy || 0))));
+    const curSel = strategySelect.value;
+
     labBody.innerHTML = rows.map(r => {
         const strat = String(r.variant_id).replace(/^strat:/, '').replace(/:caliber_[ab]$/, '');
-        const exp = r.expectancy;
-        const expCls = exp == null ? '' : (Number(exp) > 0 ? 'up' : 'down');
+        const exp = Number(r.expectancy || 0);
+        const expCls = r.expectancy == null ? '' : (exp > 0 ? 'up' : 'down');
+        const pctW = Math.min(100, Math.round((Math.abs(exp) / maxAbs) * 100));
+        const barHtml = `<div class="div-bar-wrap">` +
+            `<div class="div-bar-neg">${exp < 0 ? `<i style="width:${pctW}%"></i>` : ''}</div>` +
+            `<div class="div-bar-axis"></div>` +
+            `<div class="div-bar-pos">${exp > 0 ? `<i style="width:${pctW}%"></i>` : ''}</div>` +
+        `</div>`;
         const retired = r.status === 'retired';
         const lowN = (r.n || 0) < 30;
         const badge = retired
             ? '<span class="badge badge-danger">建议停用</span>'
             : (lowN ? '<span class="badge badge-muted">样本不足</span>' : '<span class="badge badge-success">观测中</span>');
-        const dim = (retired || lowN) ? ' style="opacity:0.65"' : '';
-        return `<tr class="data-row"${dim} onclick="filterByStrategy('${esc(strat)}')">
+        const rowCls = 'data-row' + (curSel === strat ? ' row-active' : '');
+        const dim = (retired || lowN) && curSel !== strat ? ' style="opacity:0.68"' : '';
+        return `<tr class="${rowCls}"${dim} onclick="filterByStrategy('${esc(strat)}')">
             <td><strong>${esc(strat)}</strong></td>
+            <td class="div-bar-cell">${barHtml}</td>
+            <td class="${expCls}"><strong>${fmtPct(r.expectancy)}</strong></td>
             <td>${esc(r.n)}</td>
             <td>${r.fill_rate==null?'—':esc(r.fill_rate)+'%'}</td>
-            <td class="${expCls}"><strong>${fmtPct(exp)}</strong></td>
             <td>${r.win_rate==null?'—':esc(r.win_rate)+'%'}</td>
             <td>${fmtPct(r.lcb)}</td>
             <td>${badge}</td>
         </tr>`;
     }).join('');
+    clearBtn.style.display = curSel ? '' : 'none';
 }
 
 window.switchCaliber = function(cal) {
@@ -132,19 +175,29 @@ window.switchCaliber = function(cal) {
     renderLabBoard();
 };
 
+window.switchAction = function(act) {
+    activeAction = act;
+    document.querySelectorAll('.seg-btn[data-act]').forEach(b => b.classList.toggle('active', b.dataset.act === act));
+    renderRows(currentItems);
+};
+
 window.filterByStrategy = function(name) {
-    if ([...strategySelect.options].some(o => o.value === name)) {
+    if (!name) {
+        strategySelect.value = '';
+    } else if ([...strategySelect.options].some(o => o.value === name)) {
         strategySelect.value = strategySelect.value === name ? '' : name;
-        renderRows(currentItems);
     }
+    renderLabBoard();
+    renderRows(currentItems);
 };
 
 function renderRows(items){
     const sel=strategySelect.value;const q=filterInput.value.trim().toLowerCase();
     sortKey=sortSelect.value;
     const rows=items.filter(it=>{
-        if(sel&&it.strategy!==sel)return false;
-        if(!q)return true;
+        if(activeAction && it.action !== activeAction) return false;
+        if(sel && it.strategy !== sel) return false;
+        if(!q) return true;
         return ['strategy','code','stock_name','name','action','reason','model'].some(k=>String(it[k]??'').toLowerCase().includes(q));
     }).sort((a,b)=>{
         const l=a[sortKey]??'',r=b[sortKey]??'';
@@ -167,6 +220,7 @@ function renderRows(items){
         const det=tableBody.querySelector(`.evidence-row[data-index="${row.dataset.index}"]`);
         if (det) det.classList.toggle('open');
     });
+    note.textContent = `显示 ${rows.length} / ${currentItems.length} 条（点击行展开证据）`;
 }
 
 async function load(){
@@ -174,7 +228,7 @@ async function load(){
         labItems = (d && d.strategies) || [];
         renderLabBoard();
     }).catch(() => {
-        labBody.innerHTML = '<tr><td colspan="7" class="muted">Lab 评估接口暂不可用</td></tr>';
+        labBody.innerHTML = '<tr><td colspan="8" class="muted">Lab 评估接口暂不可用</td></tr>';
     });
 
     const date=getSnapshotDate();
@@ -184,7 +238,6 @@ async function load(){
     const names=[...new Set((data.items||[]).map(it=>it.strategy))].sort();
     strategySelect.innerHTML='<option value="">全部策略</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
     currentItems=data.items||[];
-    note.textContent=data.note||`共 ${currentItems.length} 条观察结果（点击行展开证据）`;
     renderRows(currentItems);
 }
 
@@ -197,7 +250,7 @@ function updateSortHeaders(){
     });
 }
 
-strategySelect.onchange=()=>renderRows(currentItems);
+strategySelect.onchange=()=>{renderLabBoard();renderRows(currentItems);};
 filterInput.oninput=()=>renderRows(currentItems);
 sortSelect.onchange=()=>{sortKey=sortSelect.value;updateSortHeaders();renderRows(currentItems);};
 sortDirectionButton.onclick=()=>{sortDirection=sortDirection==='asc'?'desc':'asc';updateSortHeaders();renderRows(currentItems);};

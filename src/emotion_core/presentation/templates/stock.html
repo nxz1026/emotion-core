@@ -1,18 +1,16 @@
 {% extends "base.html" %}
 {% block title %}个股诊断{% endblock %}
 {% block content %}
-<div class="card">
+<section class="stock-hero">
     <h1>个股诊断</h1>
-    <p class="lead">输入股票代码或名称，用情绪周期体系给这只票做一次完整体检：连板结构、情绪环境、
-        同层级历史晋级率与样本收益，最后给一个直观的动作倾向。</p>
+    <p class="lead">输入代码或名称，基于 PIT 历史样本实时体检连板结构、情绪环境、同层级晋级率与持仓参考。</p>
     <form class="stock-form" id="stock-form" autocomplete="off">
-        <input type="text" id="stock-input" name="code" placeholder="例如 601811 或 新华文轩"
+        <input type="text" id="stock-input" name="code" placeholder="输入股票代码或名称，例如 601811 或 新华文轩"
                value="{{ prefill_code }}" aria-label="股票代码或名称">
-        <button type="submit" class="btn btn-primary" id="stock-submit">分析</button>
+        <button type="submit" class="btn btn-primary" id="stock-submit" style="border-radius:999px;padding:10px 22px">开始诊断</button>
     </form>
-    <p class="muted" id="stock-hint">数据口径：只用目标日及之前的历史样本（PIT），全市场历史统计实时计算。
-        当前按快照日 <strong>{{ prefill_date }}</strong> 诊断（可在上方日历切换）。</p>
-</div>
+    <p class="muted" id="stock-hint">PIT 口径（仅用目标日及之前数据）· 快照日 <strong>{{ prefill_date }}</strong></p>
+</section>
 
 <div id="stock-error" class="warning-box" style="display:none"></div>
 

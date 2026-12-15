@@ -1,42 +1,62 @@
 {% extends "base.html" %}
 {% block title %}今日复盘 · {{ banner.selected_iso }}{% endblock %}
 {% block content %}
-{# ── 顶部：市场体温 Hero（左结论 + 右 5 指标平铺） ── #}
-<section class="hero-card">
-    <div class="hero-main">
-        <div class="hero-eyebrow">
+
+{# ── 1. 杂志级无框抬头（Masthead）+ Spotlight 快速诊断 ── #}
+<section class="masthead">
+    <div>
+        <div class="masthead-eyebrow">
             <span class="phase-pill">{{ phase }}</span>
             <span class="muted">{{ banner.selected_iso }}（周{{ banner.weekday }}）</span>
             {% if banner.is_latest %}<span class="badge badge-success">最新快照</span>
             {% else %}<span class="badge badge-warning">历史回看</span>{% endif %}
         </div>
-        <h1 class="hero-title">{{ phase_desc }}</h1>
+        <h1 class="masthead-title">{{ phase_desc }}</h1>
         {% if neg_exp and neg_exp.n > 0 %}
-        <p class="hero-footnote">
-            盘后信号次日开盘买均值 {{ neg_exp.mean }}%（中位 {{ neg_exp.median }}%，n={{ neg_exp.n }}，胜率 {{ neg_exp.hit_rate }}%）— 仅作市场体温计，不出买点。
+        <p class="masthead-sub">
+            盘后信号次日开盘买入历史均值 {{ neg_exp.mean }}%（中位 {{ neg_exp.median }}%，n={{ neg_exp.n }}，胜率 {{ neg_exp.hit_rate }}%）— 仅作市场体温计，不出买点。
         </p>
         {% endif %}
     </div>
-    <div class="hero-kpis">
-        <div class="kpi"><span class="kpi-label">情绪档</span><strong class="kpi-val">{{ buy_window }}</strong></div>
-        <div class="kpi"><span class="kpi-label">涨停</span><strong class="kpi-val up">{{ limit_up_count }}</strong></div>
-        <div class="kpi"><span class="kpi-label">最高板</span><strong class="kpi-val">{{ max_limit_days }}</strong></div>
-        <div class="kpi"><span class="kpi-label">跌停</span><strong class="kpi-val down">{{ limit_down_count }}</strong></div>
-        <div class="kpi"><span class="kpi-label">生态</span><strong class="kpi-val">{{ dragon_desc }}</strong></div>
+    <form class="spotlight" action="{{ base_path }}/stock" method="get">
+        <input type="hidden" name="date" value="{{ banner.selected_iso }}">
+        <input type="text" id="spotlight-input" name="code" placeholder="快速个股诊断：代码或名称…" autocomplete="off">
+        <kbd>/</kbd>
+        <button type="submit" class="btn btn-sm btn-primary">诊断</button>
+    </form>
+</section>
+
+{# ── 2. 全宽 5 列精密指标带（横跨 1320px，零挤压、零换行） ── #}
+<section class="kpi-strip" aria-label="大盘情绪核心指标">
+    <div class="kpi-cell">
+        <span class="kpi-label">情绪档位</span>
+        <strong class="kpi-num">{{ buy_window }}</strong>
+    </div>
+    <div class="kpi-cell">
+        <span class="kpi-label">涨停家数</span>
+        <strong class="kpi-num up">{{ limit_up_count }}</strong>
+    </div>
+    <div class="kpi-cell">
+        <span class="kpi-label">最高连板</span>
+        <strong class="kpi-num">{{ max_limit_days }}</strong>
+    </div>
+    <div class="kpi-cell">
+        <span class="kpi-label">跌停家数</span>
+        <strong class="kpi-num down">{{ limit_down_count }}</strong>
+    </div>
+    <div class="kpi-cell">
+        <span class="kpi-label">生态评级</span>
+        <strong class="kpi-num">{{ dragon_desc }}</strong>
     </div>
 </section>
 
-{# ── 主体：左主栏（盘后观察 + 梯队） / 右辅栏（Owner 层首板实证 + 个人反馈闭环） ── #}
-<div class="workspace-grid">
-    <div class="workspace-main">
+{# ── 3. 主舞台 + 固定 380px 右侧 Owner 实验室边栏 ── #}
+<div class="editorial-layout">
+    <div class="stage-main">
         <section class="card">
             <div class="card-head">
                 <h2>观察名单</h2>
-                <form class="inline-search" action="{{ base_path }}/stock" method="get">
-                    <input type="hidden" name="date" value="{{ banner.selected_iso }}">
-                    <input type="text" name="code" placeholder="输入代码/名称快速诊断…">
-                    <button type="submit" class="btn btn-sm btn-primary">诊断</button>
-                </form>
+                <span class="muted"><code>signal</code> 当日 {{ signal_counts.day }} / 全表 {{ signal_counts.total }} 行</span>
             </div>
             {% if recommendations %}
             <ul class="recommend-list">
@@ -44,7 +64,7 @@
                 <li>
                     <a href="{{ base_path }}/stock?code={{ s.code }}&date={{ banner.selected_iso }}">
                         <code>{{ s.code }}</code> {{ s.name or "" }}
-                        {% if s.cont_days %}<span class="muted">· {{ s.cont_days }}板</span>{% endif %}
+                        {% if s.cont_days %}<span class="board-pill {% if s.cont_days >= 5 %}hi{% elif s.cont_days >= 3 %}mid{% endif %}" style="margin-left:6px">{{ s.cont_days }}板</span>{% endif %}
                     </a>
                     <span class="fb-actions">
                         <button type="button" class="btn btn-sm" onclick="logFeedback('{{ s.code }}','ADOPT',this)">采纳</button>
@@ -55,12 +75,12 @@
                 {% endfor %}
             </ul>
             {% else %}
-            <p class="muted">该快照日<strong>没有观察记录</strong>：{{ no_buy_reason }}（<code>signal</code> 当日 {{ signal_counts.day }} 行 / 全表 {{ signal_counts.total }} 行）。</p>
+            <p class="muted">该快照日<strong>没有观察记录</strong>：{{ no_buy_reason }}</p>
             {% endif %}
 
             {% if observation_signals %}
             <details class="sub-block">
-                <summary>次级观察 · TOP {{ observation_signals|length }}（点击展开 5 条件）</summary>
+                <summary>次级观察 · TOP {{ observation_signals|length }}（展开 5 条件）</summary>
                 <ul class="observation-list">
                     {% for s in observation_signals %}
                     <li>
@@ -100,16 +120,28 @@
             {% if top_ladder %}
             <div class="table-scroll">
                 <table class="data-table">
-                    <thead><tr><th>代码</th><th>名称</th><th>连板</th><th>一字</th><th>换手</th><th>振幅</th><th></th></tr></thead>
+                    <thead><tr><th>代码</th><th>名称</th><th>连板</th><th>形态</th><th>振幅</th><th></th></tr></thead>
                     <tbody>
                         {% for r in top_ladder %}
                         <tr>
                             <td><code>{{ r.code }}</code></td>
-                            <td>{{ r.name }}</td>
-                            <td><strong>{{ r.cont_days }}</strong></td>
-                            <td>{% if r.is_one_word %}是{% else %}—{% endif %}</td>
-                            <td>{% if r.is_exchange %}是{% else %}—{% endif %}</td>
-                            <td>{% if r.amplitude is not none %}{{ '%.1f'|format(r.amplitude) }}%{% else %}—{% endif %}</td>
+                            <td><strong>{{ r.name }}</strong></td>
+                            <td>
+                                <span class="board-pill {% if r.cont_days >= 5 %}hi{% elif r.cont_days >= 3 %}mid{% endif %}">{{ r.cont_days }}板</span>
+                            </td>
+                            <td>
+                                {% if r.is_one_word %}<span class="badge badge-muted">一字</span>{% endif %}
+                                {% if r.is_exchange %}<span class="badge badge-success">换手</span>{% endif %}
+                                {% if not r.is_one_word and not r.is_exchange %}<span class="muted">—</span>{% endif %}
+                            </td>
+                            <td>
+                                {% if r.amplitude is not none %}
+                                <span class="amp-wrap">
+                                    <span>{{ '%.1f'|format(r.amplitude) }}%</span>
+                                    <span class="amp-bar"><i style="width:{{ [100, (r.amplitude * 5)|int]|min }}%"></i></span>
+                                </span>
+                                {% else %}—{% endif %}
+                            </td>
                             <td><a class="btn-link" href="{{ base_path }}/stock?code={{ r.code }}&date={{ banner.selected_iso }}">诊断 ›</a></td>
                         </tr>
                         {% endfor %}
@@ -122,29 +154,30 @@
         </section>
     </div>
 
-    <aside class="workspace-side">
-        <section class="card owner-card" id="trigger-card">
-            <div class="card-head">
+    {# 固定 380px 右侧 Owner 实验室边栏 #}
+    <aside class="lab-rail">
+        <section class="card rail-accent" id="trigger-card">
+            <div class="card-head" style="margin-bottom:8px">
                 <h2>盘中首板实证</h2>
                 <span class="badge badge-success">Owner 层</span>
             </div>
             <div id="trigger-body" class="muted">加载实证数据…</div>
         </section>
 
-        <section class="card" id="feedback-card">
-            <div class="card-head">
+        <section class="card rail-card" id="feedback-card">
+            <div class="card-head" style="margin-bottom:10px">
                 <h2>我的交易反馈</h2>
-                <span class="muted">近 7 日</span>
+                <span class="muted">近 7 日闭环</span>
             </div>
             <div id="weekly-feedback" class="muted">加载反馈统计…</div>
             <form class="quick-fb" id="quick-fb-form">
-                <input type="text" id="qfb-code" placeholder="代码如 603370" required>
-                <input type="number" step="0.01" id="qfb-price" placeholder="成交价(选填)">
+                <input type="text" id="qfb-code" placeholder="代码 603370" required>
+                <input type="number" step="0.01" id="qfb-price" placeholder="价格">
                 <select id="qfb-dec">
                     <option value="ADOPT">采纳</option>
                     <option value="SKIP">跳过</option>
                 </select>
-                <button type="submit" class="btn btn-sm btn-primary">记录</button>
+                <button type="submit" class="btn btn-sm btn-primary">记</button>
             </form>
             <div id="qfb-msg" class="muted" style="margin-top:6px"></div>
         </section>
@@ -155,6 +188,35 @@
 (function() {
   const base = "{{ base_path }}";
   const snapDate = "{{ banner.selected_iso }}";
+
+  // `/` 快捷键聚焦顶部 Spotlight 搜股框
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName)) {
+      const inp = document.getElementById("spotlight-input");
+      if (inp) { e.preventDefault(); inp.focus(); }
+    }
+  });
+
+  function renderMonthlySvg(monthly) {
+    if (!monthly || !monthly.length) return "";
+    const W = 310, H = 74, midY = 40, barW = Math.min(38, Math.floor(240 / monthly.length));
+    const maxAbs = Math.max(0.5, ...monthly.map(m => Math.abs(m.avg_ret || 0)));
+    const gap = (W - monthly.length * barW) / (monthly.length + 1);
+    let bars = `<line x1="0" y1="${midY}" x2="${W}" y2="${midY}" stroke="currentColor" stroke-opacity="0.18" stroke-dasharray="2 2"/>`;
+    monthly.forEach((m, i) => {
+      const v = Number(m.avg_ret || 0);
+      const h = Math.max(3, Math.round((Math.abs(v) / maxAbs) * 26));
+      const x = Math.round(gap + i * (barW + gap));
+      const y = v >= 0 ? midY - h : midY;
+      const color = v >= 0 ? "var(--danger)" : "var(--success)";
+      const lblY = v >= 0 ? y - 4 : y + h + 11;
+      const txt = (v > 0 ? "+" : "") + v.toFixed(2) + "%";
+      bars += `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="3" fill="${color}" opacity="0.88"/>` +
+              `<text x="${x + barW/2}" y="${lblY}" text-anchor="middle" font-size="10" font-weight="600" fill="${color}">${txt}</text>` +
+              `<text x="${x + barW/2}" y="${H - 2}" text-anchor="middle" font-size="10" fill="var(--text-muted)">${m.month.slice(5)}月</text>`;
+    });
+    return `<div class="svg-chart-box"><div class="svg-chart-title"><span>分月每笔均值（费后）</span><span>红正 / 绿负</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}">${bars}</svg></div>`;
+  }
 
   fetch(base + "/api/trigger/stats?date=" + encodeURIComponent(snapDate))
     .then(r => r.ok ? r.json() : null)
@@ -167,18 +229,20 @@
       const s = d.stats;
       const avgCls = (s.avg_ret || 0) >= 0 ? "up" : "down";
       const sealPct = Math.min(100, Math.max(0, s.seal_rate || 0));
-      const gateTxt = s.gate_days_left === 0 ? "已满 3 个月门禁" : ("距门禁剩 " + s.gate_days_left + " 天");
+      const gateTxt = s.gate_days_left === 0 ? "已满 3 个月门禁" : ("距 3 个月门禁剩 " + s.gate_days_left + " 天");
       box.innerHTML =
-        `<div class="side-kpis">` +
-          `<div><span class="kpi-label">每笔均值</span><strong class="kpi-val ${avgCls}">${s.avg_ret > 0 ? "+" : ""}${s.avg_ret}%</strong></div>` +
-          `<div><span class="kpi-label">封住率</span><strong class="kpi-val">${s.seal_rate}%</strong></div>` +
-          `<div><span class="kpi-label">样本 / t 值</span><strong class="kpi-val">${s.settled} / ${s.daily_t_stat ?? "—"}</strong></div>` +
+        `<div class="rail-hero-num">` +
+          `<strong class="rail-big ${avgCls}">${s.avg_ret > 0 ? "+" : ""}${s.avg_ret}%</strong>` +
+          `<span class="muted">每笔均值 · ${s.settled} 笔</span>` +
         `</div>` +
-        `<div class="meter" title="封住率 ${s.seal_rate}% vs 盈亏平衡线 71%">` +
-          `<div class="meter-fill" style="width:${sealPct}%"></div>` +
-          `<div class="meter-mark" style="left:71%"></div>` +
+        `<div class="meter-head"><span>封住率 <strong>${s.seal_rate}%</strong></span><span>盈亏线 71%</span></div>` +
+        `<div class="meter" title="封住率 ${s.seal_rate}% vs 盈亏线 71%"><div class="meter-fill" style="width:${sealPct}%"></div><div class="meter-mark" style="left:71%"></div></div>` +
+        `<div class="rail-metrics">` +
+          `<div class="rail-metric"><span>封住组 / 炸板组</span><strong>+${s.sealed_avg_ret}% / ${s.broke_avg_ret}%</strong></div>` +
+          `<div class="rail-metric"><span>按日 t 值 (${s.days}日)</span><strong>${s.daily_t_stat ?? "—"}</strong></div>` +
         `</div>` +
-        `<p class="trigger-meta">${s.start_date} ~ ${s.end_date}（${s.days} 日）· 封住 +${s.sealed_avg_ret}% / 炸板 ${s.broke_avg_ret}% · ${gateTxt}</p>`;
+        renderMonthlySvg(s.monthly) +
+        `<p class="muted">${gateTxt}（涨停价理论成交，待排队校准）</p>`;
     }).catch(() => {});
 
   function loadWeekly() {
