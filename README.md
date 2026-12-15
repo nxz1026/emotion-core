@@ -52,7 +52,7 @@ A 股市场情绪周期 · 事实底座 · 决策系统
 - **数据层**：39 张表 DDL（`data/schema.py`，已彻底脱钩退役的 Emotion-CPT，`cpt_*` 表已清理；Phase 4 新增 `market_day_embedding` / `trigger_assessment` 旁路表）。
 - **编排层**：`orchestration/daily.py` **14 步**（带声明式产出断言，空产出标 `DEGRADED` 并告警）。
 - **部署与 systemd**：15 个 systemd 单元真相源已收回本仓 `deploy/systemd/`，通过 `python scripts/sync_systemd_units.py --check` 与 `/etc/systemd/system` 逐字节对账；时区统一显式写在 `.timer` 的 `OnCalendar`（`Asia/Shanghai`）。
-- **展示层与 LLM**：Web 面板 `:8098`（nginx 前缀 `/ecpt/emotion`）；LLM 除远端 profile 外，已内置本机向量模型（`llm/vector.py`）与决策模型（`llm/decision.py`）客户端，均默认关闭、fail-soft 降级。
+- **展示层与 LLM**：Web 面板 `:8098`（nginx 前缀 `/ecpt/emotion`），极简暖白翡翠绿双栏复盘工作台，顶栏 4 大业务区（复盘 / 策略 / 个股 / 推演），首页集成 Owner 层盘中首板实证卡与交易反馈闭环，策略页内置 Lab 15 策略双口径绩效榜联动；LLM 除远端 profile 外，已内置本机向量模型（`llm/vector.py`）与决策模型（`llm/decision.py`）客户端，均默认关闭、fail-soft 降级。
 
 ### cron：Wind 额度渐进拉取（2026-10-15 装，兜底位）
 

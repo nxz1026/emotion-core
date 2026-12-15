@@ -22,6 +22,10 @@
   - 向量模型：新增 `services/similar_day_service.py`（PIT 相似情绪日检索，表 `market_day_embedding`）与 `algorithms/theme_cluster.py`（题材语义/成员重叠去重）；
   - 决策模型：新增 `services/trigger_risk_shadow.py`（盘中首板 ex-ante 炸板风控影子模式，表 `trigger_assessment`，兼周度归因与告警自诊断）及 `services/strategy/runner.py` 本地决策模型后端开关（`EC_STRATEGY_USE_LOCAL_DECISION=1`）。
 - **系统退役收尾（`dd66067`）**：历史策略 JSON 迁入 `var/strategy_reports/`，`utils/config.py` 默认路径脱钩已备份删除的 `/home/ubuntu/DSH/longkonglong/`。
+- **Web 界面极简风与功能分区重构（`c2371e7` / `8c0fa7e`）**：
+  - 全局切换为暖白翡翠绿极简体系（与 `/portal/` 同源），全站数字等宽对齐，顶栏收口为 **复盘 / 策略 / 个股 / 推演** 4 大业务区，原两行快照日期条收进顶栏紧凑日期胶囊与下拉日历抽屉；
+  - 首页改为顶部市场体温 Hero + 7:5 双栏复盘工作台（左：观察名单/快速诊断/最高板梯队；右：Owner 层盘中首板实证进度条 + 近 7 日个人交易反馈三列对比与快捷录入）；
+  - 策略页首屏嵌入 Lab 15 策略双口径绩效榜（新增 `/api/lab/strategies`），点击策略行联动过滤当日信号；原逻辑层与算法层合并进「推演」子 Tab。
 
 ### 修复与增强 · 2026-12-13 Wind 对账调度、Watchdog 自愈与向量/决策模型接入
 
