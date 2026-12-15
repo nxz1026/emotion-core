@@ -43,65 +43,16 @@ A 股市场情绪周期 · 事实底座 · 决策系统
 
 ---
 
-## 当前阶段
+## 当前架构与状态（2026-12-15 重构 v2）
 
-**阶段 2b（Rust 移植）✅ · 阶段 3（PyO3 接线）✅ · 阶段 4~7（数据/编排/展示/LLM）✅ 已落地 · 阶段 8（上线）✅ 已完成**
-
-Python 参考实现（阶段 2a）全部完成：11 个算法模块 + 1822 tests 全绿（2026-09-26 时点，历史口径）。当前基线（2026-10-29 实测，覆盖 unit/oracle/caliber/architecture）为 **2969 passed + 2 skipped**，约 6 分钟；**它不是 DB-free**——13 个展示层用例会真发 SQL，缺 `~/.dbconfig` 时会失败。`.so` 随仓库分发（`src/core_lib/emotion_core_rust.so` 已被 git 跟踪），本机可加载；CI 是 x86_64，加载失败时 `tests/conftest.py` 会把依赖 Rust 的对账测试整份跳过，故 CI 的 passed/skipped 数与本机不同。命令见 `docs/15`「测试覆盖」。
-Rust 移植（阶段 2b）按 `docs/07` 依赖拓扑逐模块推进，每个模块附 Python vs Rust 对账测试。
-
-### Python ↔ Rust 模块对照
-
-| Python（参考实现） | Rust（生产实现） | 对账测试 |
-|---|---|---|
-| `indicators.py` + `derive.py` | `indicators.rs`（`compute_derived`） | ✅ |
-| `state.py` | `state.rs` | ✅ |
-| `ladder.py` | `ladder.rs` | ✅ |
-| `promotion.py` | `promotion.rs` | ✅ |
-| `entry.py` | `entry.rs` | ✅ |
-| `accelerate.py` | `accelerate.rs` | ✅ 33 tests |
-| `exit.py` | `exit.rs` | ✅ 25 tests |
-| `theme.py` | `theme.rs` | ✅ 143 tests |
-| `dragon_env.py` | `ecosystem.rs` | ✅ |
-| `evaluate.py` | `evaluate.rs` | ✅ 52 tests |
-| `outcome.py` | `outcome.rs` | ✅ 41 tests |
-
-> Python 文件保留作为参考实现和对账基准，不删除。每个文件头部已标注对应的 Rust 模块路径。
-
-| 层 | 状态 | 现状（2026-09-28 实测） |
-|---|---|---|
-| 阶段 2a Python 参考实现 | ✅ 完成 | 11 个算法模块 |
-| 阶段 2b Rust 移植 | ✅ 完成 | 11/11 模块 |
-| 阶段 3 PyO3 绑定 + 外壳 | ✅ 接线完成 | `core/__init__.py` **惰性**加载 .so（首次访问符号时才加载；产物缺失时抛 `RustCoreUnavailable` 并给出编译指引，不再在导入期崩） |
-| 阶段 4 数据层 | ✅ 已落地 | 37 张表 DDL（emotion-core 侧；2026-10-15 已全部建齐）。同库还有 CPT 的 9 张 `cpt_*` 表 + 1 张无前缀的 `intraday_seal_snapshot`，public 共 **47** 张。2026-10-29 实测：`daily_bar` 347.7 万行 / 682 交易日 / 5227 只；`derived_bar` 347.7 万行；`market_stat` 682 行；`stock_basic` 5228 只（在市）；独立交易日历表 `trade_calendar`（8797 个开市日，1990-12-19~2026-12-31） |
-| 阶段 5 编排层 | ✅ 已落地 | `orchestration/daily.py` **14 步**（sync/coverage/hot/**basic**/derive/market/ladder/signal/promotion/theme/ecosystem/strategy/outcome/health，`basic` 于 2026-10-13 插入、fail-soft）；systemd（真相源在 `Emotion-CPT/src/emotion_cpt/deploy/systemd/`，由 `Emotion-CPT/scripts/install_units.sh` 安装）：6 个 `.service` + 5 个 `.timer` 共 **11 个 emotion-core core 单元**（`emotion-core-{daily,dash,pool,report,strategy,watchdog}.service` + `{daily,pool,report,strategy,watchdog}.timer`）。**2026-10-24 起真相源统一在 Emotion-CPT 并与 `/etc/systemd/system` 逐文件一致**，`close` 单元已撤销，详见下方「systemd 仓/生产漂移」小节 |
-| 阶段 6 展示层 | ✅ 已落地 | 5 个页面 + 14 条 `/api/*` 路由，端口 8098，nginx 前缀 `/ecpt/emotion`（2026-10-26 起由 `/emotion` 迁至 `/ecpt/emotion`） |
-| 阶段 7 LLM 层 | ✅ 已落地 | 4 个 profile（default/fast/smart/agnes）+ 回退链 + `llm_call_log` 审计；**信号链默认关**（`LLM_PROFILE=None`） |
-| 阶段 8 上线 | ✅ 已完成 | 2026-10-07 实测：`emotion-core-dash` 常驻（:8098 HTTP 200，basic auth 经 `/emotion/`，**该路径已于 2026-10-26 迁至 `/ecpt/emotion/`**）；五个 timer 全部 `enabled + active`，`emotion-core-daily.timer` 于 2026-10-06 17:20 北京成功执行、`pipeline_state` 13 步全 `OK`（`for_date=2026-09-30`，因 10-01~10-07 国庆休市，交易日守卫正常跳过，下一交易日 10-08 自动接上）；`signal`/`signal_outcome` 各 162 行全 `source='replay'`；`theme_group` 仍 0 行 |
-
-> 数据现状（2026-10-29）：`signal` 444 行（436 replay + 8 live）、`signal_outcome` 443 行、
-> `theme_group` 134 行、`strategy_signal` 3185 行——信号/题材表已落数，展示层不再只依赖
-> `daily_bar` / `derived_bar` / `market_stat` / `stock_basic` 四张表。
-
-### systemd：单元真相源在 Emotion-CPT（2026-10-24 迁移）
-
-本仓**不再保存 unit 副本**。唯一真相源是
-`Emotion-CPT/src/emotion_cpt/deploy/systemd/`，由
-`Emotion-CPT/scripts/install_units.sh` 装到 `/etc/systemd/system`；
-`emotion_cpt.cli.check_unit_paths` 做仓内 ↔ 线上双向对账。
-生产当前有 **11 个 emotion-core core 单元**（6 `.service` + 5 `.timer`），
-另有 `emotion-intraday` / `emotion-lab` / `emotion-cpt-web` 等旁支单元。
-三个曾经咬过人的坑，改之前先知道：
-
-1. **时区只有一份**。`Asia/Shanghai` 直接写在每个 `.timer` 的 `OnCalendar` 上；
-   历史上的 `.timer.d/10-timezone.conf` 已从 `/etc` 与仓库一并删除。两份真相源并存时，
-   改了本体忘了 drop-in（或反过来）的表现是**排期静默偏 8 小时、零报错**。
-2. **`close` 单元已撤销**：它跑的是完整 13 步 daily，与 17:20 的 daily **全量重复**，
-   而「收盘对账」所需的 `orchestration/close.py` 从未存在。
-3. **五个 timer 全部 `enabled + active`**，按北京时间 17:20/17:45/18:00/18:05+08:50 触发；
-   `emotion-core-strategy.timer` 是 **18:15**（不是 17:50——单元描述里那句旧文案已于 2026-10-29 标注更正）。
-
-> 逐单元实测表、nginx 路由、数据现状、备份路径见 **`docs/15` §部署状态**（唯一权威）。
+- **治理模式**（见 [ADR 0004](docs/decisions/0004-两层治理与模型接入边界.md)）：
+  - **奎爷层（冻结只读，v1.0 维护模式）**：盘后情绪 4 相状态机、连板/晋级/淘汰定义与复盘报告框架（作为「纪念 + 市场体温计」，只修数据断档与 bug）。
+  - **Owner 层（门禁驱动可进化）**：盘中首板触发（`trigger_log`）、LLM 策略观察台（`strategy_signal`）、个人交易反馈闭环、本机向量/决策模型能力（详见 [21-重构与演进实施计划-v2.md](docs/21-重构与演进实施计划-v2.md)）。
+- **实现语言**：纯 Python 单一实现（2026-12-15 Phase 1.1 已移除未在生产主链使用的 Rust 双实现及 arm64 `.so`）。
+- **数据层**：37 张表 DDL（`data/schema.py`，已彻底脱钩退役的 Emotion-CPT，`cpt_*` 表已清理）。
+- **编排层**：`orchestration/daily.py` **14 步**（带声明式产出断言，空产出标 `DEGRADED` 并告警）。
+- **部署与 systemd**：15 个 systemd 单元真相源已收回本仓 `deploy/systemd/`，通过 `python scripts/sync_systemd_units.py --check` 与 `/etc/systemd/system` 逐字节对账；时区统一显式写在 `.timer` 的 `OnCalendar`（`Asia/Shanghai`）。
+- **展示层与 LLM**：Web 面板 `:8098`（nginx 前缀 `/ecpt/emotion`）；LLM 除远端 profile 外，已内置本机向量模型（`llm/vector.py`）与决策模型（`llm/decision.py`）客户端，均默认关闭、fail-soft 降级。
 
 ### cron：Wind 额度渐进拉取（2026-10-15 装，兜底位）
 

@@ -109,6 +109,26 @@ def mark_failed(step: str, detail: str, for_date: date | None = None) -> None:
         log.debug("告警入队失败（不拦 FAILED 记录）")
 
 
+def mark_degraded(step: str, detail: str, for_date: date | None = None) -> None:
+    """步骤产出不达标（未抛异常但降级，Phase 1.3）：DEGRADED + 入 WARN alert。"""
+    execute(
+        "INSERT INTO pipeline_state (step, status, for_date, detail,"
+        " finished_at, exit_code, config_hash)"
+        " VALUES (%s,'DEGRADED',%s,%s, now(), 0, %s)"
+        " ON CONFLICT (step) DO UPDATE SET status='DEGRADED',"
+        " for_date=EXCLUDED.for_date, detail=EXCLUDED.detail,"
+        " finished_at=now(), exit_code=0,"
+        " config_hash=EXCLUDED.config_hash",
+        (step, for_date, detail[:500], config_hash()),
+    )
+    try:
+        from emotion_core.algorithms import alerts
+
+        alerts.record("WARN", "pipeline", f"步骤 {step} 产出降级：{detail[:200]}")
+    except Exception:  # noqa: BLE001
+        log.debug("告警入队失败（不拦 DEGRADED 记录）")
+
+
 def overview() -> list[dict]:
     """全部步骤状态（升序按最近活动），失败步骤附重跑命令。"""
     df = query_df(

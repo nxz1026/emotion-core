@@ -32,6 +32,8 @@ def patch_pipeline(monkeypatch):
     monkeypatch.setattr(daily.pipeline, "mark_running", MagicMock())
     monkeypatch.setattr(daily.pipeline, "mark_done", MagicMock())
     monkeypatch.setattr(daily.pipeline, "mark_failed", MagicMock())
+    monkeypatch.setattr(daily.pipeline, "mark_degraded", MagicMock())
+    monkeypatch.setattr(daily, "_check_table_output", lambda s, d: None)
 
 
 @pytest.fixture
@@ -82,7 +84,7 @@ def patch_all_steps(monkeypatch):
     monkeypatch.setattr("emotion_core.services.signal_service.run", lambda d: None)
     monkeypatch.setattr("emotion_core.algorithms.entry.current_window", lambda d: "NONE")
     monkeypatch.setattr("emotion_core.services.promotion_service.run", lambda d: 0)
-    monkeypatch.setattr("emotion_core.services.theme_service.run", lambda d: 0)
+    monkeypatch.setattr("emotion_core.services.theme_service.run", lambda d: 12)
     monkeypatch.setattr("emotion_core.services.ecosystem_service.run", lambda d: "NEUTRAL")
     monkeypatch.setattr("emotion_core.services.strategy.run_for_date", lambda d: 0)
     monkeypatch.setattr("emotion_core.algorithms.outcome.backfill", lambda: 0)
@@ -239,7 +241,7 @@ class TestRunDailyStepOrder:
         assert "signals=" in by_step["signal"]
         assert by_step["ladder"] == "候选=42"
         # theme 步摘要：题材源激活后「0 组(源空)」与「正常 N 组」必须在打点里可区分。
-        assert by_step["theme"] == "题材组=0"
+        assert by_step["theme"] == "题材组=12"
 
 
 # ── 3. run_daily: 守卫与异常处理 ──────────────────────────────────────

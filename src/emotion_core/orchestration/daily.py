@@ -165,7 +165,12 @@ def run_daily(
             # 「写入 0 行」与「正常产出」在库里无从区分）。`or ""`：桩函数/旧实现
             # 返回 None 时不得把 None 落库。语义见 _run_step。
             detail = _run_step(step, trade_date) or ""
-            pipeline.mark_done(step, trade_date, detail)
+            degraded = _assert_step_output(step, trade_date, detail)
+            if degraded:
+                pipeline.mark_degraded(step, trade_date, degraded)
+                log.warning("daily degraded at %s: %s", step, degraded)
+            else:
+                pipeline.mark_done(step, trade_date, detail)
         except CoverageBlocked as exc:
             # 半截数据比报错危险：拒绝装配，专用退出码 76（docs/01 A12）。
             pipeline.mark_failed(step, trade_date, str(exc))
@@ -178,6 +183,44 @@ def run_daily(
 
     log.info("===== emotion-core daily done =====")
     return 0
+
+
+#: Phase 1.3 产出断言：关键步骤未抛异常但表内 0 行时，标 DEGRADED 防止静默失败。
+_TABLE_MIN_ROWS: dict[str, tuple[str, int]] = {
+    "derive": ("derived_bar", 100),
+    "market": ("market_stat", 1),
+    "promotion": ("promotion_day", 1),
+}
+
+
+def _check_table_output(step: str, trade_date: date) -> str | None:
+    """检查关键表当日实际落库行数；未达下限返回降级原因，通过返回 None。"""
+    spec = _TABLE_MIN_ROWS.get(step)
+    if spec is None:
+        return None
+    table, min_rows = spec
+    try:
+        from emotion_core.utils.db import query_df
+
+        df = query_df(f"SELECT count(*) AS n FROM {table} WHERE date = %s", (trade_date,))
+        n = int(df["n"].iloc[0]) if not df.empty else 0
+    except Exception as exc:  # noqa: BLE001
+        log.debug("output assertion skipped for %s (db unavailable): %s", step, exc)
+        return None
+    if n < min_rows:
+        return f"{table} 当日仅 {n} 行（预期 >= {min_rows}）"
+    return None
+
+
+def _assert_step_output(step: str, trade_date: date, detail: str) -> str | None:
+    """声明式产出断言（Phase 1.3）：返回 None 表示达标，否则返回降级原因。"""
+    if step == "basic" and "FAILED(" in detail:
+        return f"basic 部分子源失败: {detail}"
+    if step == "theme" and detail.strip() == "题材组=0":
+        return "theme 产出 0 组题材"
+    if step == "ladder" and detail.strip() == "候选=0":
+        return "ladder 产出 0 条梯队候选"
+    return _check_table_output(step, trade_date)
 
 
 def _signal_detail(trade_date: date, sig: object | None) -> str:

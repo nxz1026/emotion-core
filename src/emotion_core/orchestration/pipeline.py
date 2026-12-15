@@ -43,3 +43,8 @@ def mark_done(step: str, for_date: date | None = None, detail: str = "") -> None
 def mark_failed(step: str, for_date: date | None = None, error: str = "") -> None:
     """标记步骤为 FAILED 状态 + 入 alert 表（告警入队失败不抛，只 debug）。"""
     _impl.mark_failed(step, error, for_date)
+
+
+def mark_degraded(step: str, for_date: date | None = None, reason: str = "") -> None:
+    """标记步骤为 DEGRADED 状态（未抛异常但产出未达预期）+ 入 WARN alert。"""
+    _impl.mark_degraded(step, reason, for_date)
