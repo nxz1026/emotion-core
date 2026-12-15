@@ -701,8 +701,18 @@ def _sec_emotion(d: dict) -> str:
             if _phase_persistence_line(d)
             else ""
         )
+        + _similar_days_block(d.get("date"))
         + "\n"
     )
+
+
+def _similar_days_block(target_date: date | None) -> str:
+    """Phase 4.1：本机向量模型 PIT 相似情绪日卡片（未启用时静默返回空串）。"""
+    if target_date is None:
+        return ""
+    from emotion_core.services.similar_day_service import safe_similar_days_md
+
+    return safe_similar_days_md(target_date)
 
 
 #: 市场相位触发词 → 人话（`market_stat.reason` 括号里那句话）。

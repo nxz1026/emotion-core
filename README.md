@@ -49,7 +49,7 @@ A 股市场情绪周期 · 事实底座 · 决策系统
   - **奎爷层（冻结只读，v1.0 维护模式）**：盘后情绪 4 相状态机、连板/晋级/淘汰定义与复盘报告框架（作为「纪念 + 市场体温计」，只修数据断档与 bug）。
   - **Owner 层（门禁驱动可进化）**：盘中首板触发（`trigger_log`）、LLM 策略观察台（`strategy_signal`）、个人交易反馈闭环、本机向量/决策模型能力（详见 [21-重构与演进实施计划-v2.md](docs/21-重构与演进实施计划-v2.md)）。
 - **实现语言**：纯 Python 单一实现（2026-12-15 Phase 1.1 已移除未在生产主链使用的 Rust 双实现及 arm64 `.so`）。
-- **数据层**：37 张表 DDL（`data/schema.py`，已彻底脱钩退役的 Emotion-CPT，`cpt_*` 表已清理）。
+- **数据层**：39 张表 DDL（`data/schema.py`，已彻底脱钩退役的 Emotion-CPT，`cpt_*` 表已清理；Phase 4 新增 `market_day_embedding` / `trigger_assessment` 旁路表）。
 - **编排层**：`orchestration/daily.py` **14 步**（带声明式产出断言，空产出标 `DEGRADED` 并告警）。
 - **部署与 systemd**：15 个 systemd 单元真相源已收回本仓 `deploy/systemd/`，通过 `python scripts/sync_systemd_units.py --check` 与 `/etc/systemd/system` 逐字节对账；时区统一显式写在 `.timer` 的 `OnCalendar`（`Asia/Shanghai`）。
 - **展示层与 LLM**：Web 面板 `:8098`（nginx 前缀 `/ecpt/emotion`）；LLM 除远端 profile 外，已内置本机向量模型（`llm/vector.py`）与决策模型（`llm/decision.py`）客户端，均默认关闭、fail-soft 降级。

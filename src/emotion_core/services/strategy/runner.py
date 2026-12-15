@@ -413,6 +413,61 @@ def _skip_rest(skipped: list[dict], rest: list[tuple[Skill, str]], reason: str) 
         skipped.append({"strategy": skill.name, "code": code, "reason": reason})
 
 
+class _LocalDecisionStrategyClient:
+    """Phase 4.3：将本机决策模型（EMOTION_DECISION_*）适配为策略观察台 chat 客户端。"""
+
+    def __init__(self, decision_client: Any, max_tokens: int) -> None:
+        self._dc = decision_client
+        self._max_tokens = max_tokens
+
+    def chat(
+        self, messages: list[dict], purpose: str = "strategy", json_mode: bool = False
+    ) -> Any:
+        from types import SimpleNamespace
+
+        headers = {"Content-Type": "application/json"}
+        if self._dc.api_key:
+            headers["Authorization"] = f"Bearer {self._dc.api_key}"
+        payload: dict[str, Any] = {
+            "model": self._dc.model,
+            "temperature": 0.0,
+            "max_tokens": self._max_tokens,
+            "messages": messages,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        resp = httpx.post(
+            f"{self._dc.base_url}/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=self._dc.timeout,
+        )
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"].strip()
+        return SimpleNamespace(text=content, model=f"local:{self._dc.model}")
+
+
+def _build_strategy_client() -> Any:
+    """按环境变量选择本机决策模型或默认 LLMClient（fail-soft 回退）。"""
+    from emotion_core.services.llm_backend import LLMClient
+
+    use_local = os.environ.get("EC_STRATEGY_USE_LOCAL_DECISION", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if use_local:
+        try:
+            from emotion_core.llm.decision import DecisionClient
+
+            dc = DecisionClient()
+            log.info("strategy: 启用本机决策模型 local:%s", dc.model)
+            return _LocalDecisionStrategyClient(dc, CONFIG.STRATEGY_MAX_TOKENS)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("strategy: 本机决策模型不可用，回退默认 LLMClient：%s", exc)
+    return LLMClient(CONFIG.STRATEGY_PROFILE, max_tokens=CONFIG.STRATEGY_MAX_TOKENS)
+
+
 def run_for_date(trade_date: date, codes: list[str] | None = None) -> int:
     """执行当日策略观察；关闭时零成本返回 0。
 
@@ -448,9 +503,7 @@ def run_for_date(trade_date: date, codes: list[str] | None = None) -> int:
         _snapshot(trade_date, [], [], merge=explicit_codes)
         return 0
 
-    from emotion_core.services.llm_backend import LLMClient
-
-    client = LLMClient(CONFIG.STRATEGY_PROFILE, max_tokens=CONFIG.STRATEGY_MAX_TOKENS)
+    client = _build_strategy_client()
 
     items, skipped, calls = [], [], 0
     unflushed: list[dict] = []  # 已成功但还没落库的信号（按 FLUSH_EVERY 批量落）

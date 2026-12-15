@@ -1,7 +1,6 @@
 """建表 DDL（幂等）。emotion-core 数据层 schema。
 
-**37 张表**（2026-10-26 按 `len(DDL)` 实测；原文写「27」且下面的清单只列了
-23 个 —— 三个数互相对不上），按新项目需求设计（基于 lkl schema，去掉迁移逻辑）。
+**39 张表**（2026-12-15 按 `len(DDL)` 实测，含 Phase 4 新增的 `market_day_embedding` / `trigger_assessment`），按新项目需求设计（基于 lkl schema，去掉迁移逻辑）。
 新库直接建最新 schema，不需要 _MIGRATIONS。
 
 表清单（以 `DDL` 字典的键为准）：
@@ -297,6 +296,28 @@ DDL: dict[str, str] = {
             seal_to_vol_ratio numeric(8,4),
             reopen_after_trigger boolean,
             PRIMARY KEY (date, code)
+        )""",
+    # Phase 4.1：每日情绪快照向量（本机向量模型，严格 PIT 检索）
+    "market_day_embedding": """
+        CREATE TABLE IF NOT EXISTS market_day_embedding (
+            trade_date   date PRIMARY KEY,
+            model        text NOT NULL,
+            text_digest  text NOT NULL,
+            embedding    jsonb NOT NULL,
+            created_at   timestamptz NOT NULL DEFAULT now()
+        )""",
+    # Phase 4.4：盘中首板炸板风控影子评估（本机决策模型，只记录不拦截）
+    "trigger_assessment": """
+        CREATE TABLE IF NOT EXISTS trigger_assessment (
+            date         date NOT NULL,
+            code         text NOT NULL,
+            model        text NOT NULL,
+            stance       text NOT NULL,
+            confidence   numeric(4,3),
+            rationale    text,
+            risks        jsonb NOT NULL DEFAULT '[]'::jsonb,
+            assessed_at  timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (date, code, model)
         )""",
     "strategy_signal": """
         CREATE TABLE IF NOT EXISTS strategy_signal (

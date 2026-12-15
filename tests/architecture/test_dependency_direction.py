@@ -46,6 +46,9 @@ _SHARED = {"domain"}  # 全员可 import，不视为违规
 _LAZY_LLM_ALLOWLIST = {
     "services/stock_service.py",  # use_llm=True 时才惰性 import llm.render
     "services/notify.py",  # R58-5：_humanize_alert 函数内惰性 import llm.agnes
+    "services/similar_day_service.py",  # Phase 4.1：本机向量模型 PIT 相似日检索（默认关闭）
+    "services/trigger_risk_shadow.py",  # Phase 4.4/4.5：本机决策模型影子评估与自诊断（默认关闭）
+    "services/strategy/runner.py",  # Phase 4.3：EC_STRATEGY_USE_LOCAL_DECISION=1 时启用本机决策模型
 }
 
 # ── 历史欠账：登记的是「现状违规」的精确位置，只许减少。────────────────────
