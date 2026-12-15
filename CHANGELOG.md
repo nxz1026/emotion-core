@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+### 重构与演进 · 2026-12-15 v2 重构（治理/减法/反馈闭环/策略评估/本机模型）与退役清理
+
+- **治理定锚（Phase 0，`b6500a4`）**：定稿 `docs/decisions/0004-两层治理与模型接入边界.md`，明确「奎爷层冻结只读 vs Owner 层门禁驱动进化」与本机模型接入红线（默认关闭、fail-soft、PIT、先影子后门禁）；新增实施总计划 `docs/21-重构与演进实施计划-v2.md`。
+- **工程减法与可靠性止血（Phase 1，`3fe01a3` / `7b0ec04` / `b2450a5`）**：
+  - `algorithms/dragon_env.py` 回归纯 Python（120 天实盘对比 0 差异），移除未在主链使用的 Rust 源码、arm64 `.so` 及 10 个 CI 长期跳过的对账测试（净减 ~6200 行）；
+  - 收回全部 15 个生产 systemd 单元至 `deploy/systemd/` 并新增 `scripts/sync_systemd_units.py --check` 逐字节对账；价格与结构位算式内联回 `utils/price.py` / `algorithms/levels.py`，彻底脱钩已退役的 `emotion-cpt`；
+  - `orchestration/daily.py` 新增声明式产出断言，空产出或子源失败标为 `DEGRADED` 并入 `alert` 表；收敛 `README.md` 与 `docs/15-实施追踪.md` 计数门禁。
+- **个人反馈闭环与盘中首板产品化（Phase 2，`f236dd9`）**：
+  - 新增 `services/feedback_service.py`（CLI + `POST /api/feedback/trade` + `GET /api/feedback/weekly`），支持采纳/跳过与成交价回写及周度三列对比；
+  - 新增 `services/trigger_stats.py`，将盘中首板 `trigger_log` 滚动战绩卡接入日报 ⓪ 速览与 `GET /api/trigger/stats`，并在 `trigger_log` 增补 `seal_to_vol_ratio` / `reopen_after_trigger` 排队校准字段。
+- **LLM 策略观察台纳入 Lab 双口径评估（Phase 3，`70c654f`）**：
+  - 新增 `lab/metrics.py::caliber_a_ret` 与 `lab/strategy_score.py`，对 15 个 LLM 策略按通用口径 A（次日开盘买，T+3 开盘卖，附 T+1/T+5/高分切片）与打板口径 B 落库 `lab.lab_score` / `lab.lab_outcome`，新增 `/api/lab/strategies` 与 `EC_STRATEGY_DISABLED` 淘汰黑名单。
+- **本机向量与决策模型可控接入（Phase 4，`45994dc`）**：
+  - 向量模型：新增 `services/similar_day_service.py`（PIT 相似情绪日检索，表 `market_day_embedding`）与 `algorithms/theme_cluster.py`（题材语义/成员重叠去重）；
+  - 决策模型：新增 `services/trigger_risk_shadow.py`（盘中首板 ex-ante 炸板风控影子模式，表 `trigger_assessment`，兼周度归因与告警自诊断）及 `services/strategy/runner.py` 本地决策模型后端开关（`EC_STRATEGY_USE_LOCAL_DECISION=1`）。
+- **系统退役收尾（`dd66067`）**：历史策略 JSON 迁入 `var/strategy_reports/`，`utils/config.py` 默认路径脱钩已备份删除的 `/home/ubuntu/DSH/longkonglong/`。
+
 ### 修复与增强 · 2026-12-13 Wind 对账调度、Watchdog 自愈与向量/决策模型接入
 
 - **Wind 对账调度**：修复 `scripts/backfill_limit_state_wind.py` 按方向先跑完所有 `up` 再跑 `down` 导致每日 40 次额度被历史回填吃光、最新交易日滞后的问题；改为按日期交错排序（默认最新日期优先）。
