@@ -43,6 +43,57 @@ def test_assert_step_output_table_min_rows_passes() -> None:
     assert reason is None
 
 
+def test_run_daily_from_step_skips_table_assertions() -> None:
+    """断点续跑时不再对历史日查表，避免「当日 0 行」误报 DEGRADED。"""
+    degraded_calls: list[tuple[str, date, str]] = []
+    done_calls: list[str] = []
+
+    with (
+        patch.object(daily, "_trading_day_guard", return_value=True),
+        patch.object(daily, "_pre_close_guard", return_value=False),
+        patch.object(daily, "STEPS", [("derive", "推导"), ("theme", "题材")]),
+        patch.object(daily, "_run_step", return_value="题材组=3"),
+        patch.object(daily.pipeline, "mark_running"),
+        patch.object(daily.pipeline, "mark_done", side_effect=lambda s, *_: done_calls.append(s)),
+        patch.object(
+            daily.pipeline,
+            "mark_degraded",
+            side_effect=lambda s, d, r: degraded_calls.append((s, d, r)),
+        ),
+        # 模拟历史日查表 0 行：如果断言没被跳过，derive 会误报降级
+        patch.object(daily, "_check_table_output", return_value="derived_bar 当日仅 0 行（预期 >= 100）"),
+    ):
+        rc = daily.run_daily(date(2026, 12, 15), from_step="theme")
+
+    assert rc == 0
+    assert not degraded_calls
+    assert done_calls == ["theme"]
+
+
+def test_run_daily_full_run_still_asserts_outputs() -> None:
+    """整轮（from_step=None）仍然执行全部产出断言。"""
+    degraded_calls: list[tuple[str, date, str]] = []
+
+    with (
+        patch.object(daily, "_trading_day_guard", return_value=True),
+        patch.object(daily, "_pre_close_guard", return_value=False),
+        patch.object(daily, "STEPS", [("theme", "题材")]),
+        patch.object(daily, "_run_step", return_value="题材组=0"),
+        patch.object(daily.pipeline, "mark_running"),
+        patch.object(daily.pipeline, "mark_done"),
+        patch.object(
+            daily.pipeline,
+            "mark_degraded",
+            side_effect=lambda s, d, r: degraded_calls.append((s, d, r)),
+        ),
+    ):
+        rc = daily.run_daily(date(2026, 12, 15))
+
+    assert rc == 0
+    assert len(degraded_calls) == 1
+    assert degraded_calls[0][0] == "theme"
+
+
 def test_run_daily_marks_degraded_on_zero_theme() -> None:
     degraded_calls: list[tuple[str, date, str]] = []
     done_calls: list[str] = []

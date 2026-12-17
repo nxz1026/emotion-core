@@ -17,6 +17,19 @@ from unittest.mock import MagicMock, patch
 
 from emotion_core.algorithms import alerts
 
+# 根 conftest 的 autouse `_silence_alert_records` 把 `_push` 打成 no-op；
+# 本文件断言的是 `_push` 内部的 import 路径搜索 / 失败回退语义，需在
+# 每个真实调用前恢复（import 先于 fixture 执行，拿到的是原函数）。
+_REAL_PUSH = alerts._push
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _restore_push(monkeypatch):
+    """本文件测的是 _push 本体，须先解除根 conftest 的 autouse no-op 桩。"""
+    monkeypatch.setattr(alerts, "_push", _REAL_PUSH)
+
 # ── 1. _push: 优先找到 services.notify ────────────────────────────────
 
 

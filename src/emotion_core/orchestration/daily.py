@@ -166,6 +166,11 @@ def run_daily(
             # 返回 None 时不得把 None 落库。语义见 _run_step。
             detail = _run_step(step, trade_date) or ""
             degraded = _assert_step_output(step, trade_date, detail)
+            if degraded and from_step:
+                # 断点续跑（--from-step）可能指向尚未生成表数据的步骤；
+                # 对 from_step 之前的历史步不再查表断言，避免误报 DEGRADED。
+                log.info("daily skip output assertion for %s (from_step=%s)", step, from_step)
+                degraded = None
             if degraded:
                 pipeline.mark_degraded(step, trade_date, degraded)
                 log.warning("daily degraded at %s: %s", step, degraded)

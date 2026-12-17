@@ -19,6 +19,13 @@ import pytest
 
 from emotion_core.algorithms import alerts
 
+# 根 conftest 的 autouse `_silence_alert_records` 把 `record` / `record_dedup`
+# 打成 no-op；本文件测试的正是这两个函数的写库行为，故在 import 时保留真实
+# 引用供 `fake` fixture 恢复（import 先于 conftest fixture 执行，拿到的是原函数）。
+_REAL_RECORD = alerts.record
+_REAL_RECORD_DEDUP = alerts.record_dedup
+_REAL_PUSH = alerts._push
+
 NOW = datetime(2026, 9, 26, 10, 0, tzinfo=UTC)
 PENDING_SQL = "SELECT id, level, source, detail, created_at FROM alert"
 
@@ -120,6 +127,11 @@ def fake(monkeypatch) -> FakeDB:
     f = FakeDB()
     monkeypatch.setattr(alerts, "query_df", f.query_df)
     monkeypatch.setattr(alerts, "execute", f.execute)
+    # 恢复被根 conftest autouse 桩掉的写入口径（见文件头 _REAL_* 注释）：
+    # 本文件断言的对象正是「写库并返回 id」行为，桩掉即全部用例失效。
+    monkeypatch.setattr(alerts, "record", _REAL_RECORD)
+    monkeypatch.setattr(alerts, "record_dedup", _REAL_RECORD_DEDUP)
+    monkeypatch.setattr(alerts, "_push", _REAL_PUSH)
     return f
 
 
@@ -300,7 +312,11 @@ class TestPushPendingWebhook:
         ★2026-09-29：原实现只 `from emotion_core.algorithms import notify`，而 notify
         实际在 services/ —— 该 ImportError 恒成立，2026-09-27~09-28 四次 daily 失败
         因此一条 webhook 都没发出去。现按 services 优先、algorithms 兜底两路试。
+
+        （根 conftest 的 autouse 桩已把 `_push` 打成 no-op，故先 setattr 恢复真实实现）
         """
+        monkeypatch.setattr(alerts, "_push", _REAL_PUSH)
+
         for mod in ("emotion_core.services.notify", "emotion_core.algorithms.notify"):
             monkeypatch.setitem(sys.modules, mod, None)
         with caplog.at_level("WARNING", logger="emotion_core.alerts"):
@@ -314,6 +330,7 @@ class TestPushPendingWebhook:
         seen: list[str] = []
         stub = types.ModuleType("emotion_core.services.notify")
         stub.push = lambda md, trade_date=None: seen.append(md) or True
+        monkeypatch.setattr(alerts, "_push", _REAL_PUSH)
         monkeypatch.setitem(sys.modules, "emotion_core.services.notify", stub)
         monkeypatch.setitem(sys.modules, "emotion_core.algorithms.notify", None)
         assert alerts._push("## ⓪ 速览\n\nx\n", None) is True
