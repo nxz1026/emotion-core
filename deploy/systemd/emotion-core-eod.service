@@ -12,7 +12,7 @@ WorkingDirectory=/home/ubuntu/DSH/emotion-core
 Environment=PYTHONPATH=/home/ubuntu/DSH/emotion-core/src
 Environment=DB_CONFIG=/home/ubuntu/.dbconfig
 EnvironmentFile=-/home/ubuntu/DSH/emotion-core/deploy/env/emotion-core.env
-Environment=EC_LLM_MODEL=free-chat
+Environment=EC_LLM_MODEL=nvidia-free
 Environment=EC_LLM_BASE_URL=http://127.0.0.1:4001/v1
 Environment=EC_STRATEGY_ENABLED=true
 ExecStart=/bin/bash -c 'rc=0; PY=/home/ubuntu/DSH/emotion-core/.venv/bin/python; $PY -m emotion_core.orchestration.daily || rc=1; timeout 600 $PY -m emotion_core.orchestration.pool --last 3 || rc=1; timeout 600 $PY -m emotion_core.orchestration.report --latest || rc=1; $PY -m emotion_core.orchestration.strategy || rc=1; exit $rc'
