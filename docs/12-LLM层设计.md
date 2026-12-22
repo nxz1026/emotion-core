@@ -308,7 +308,17 @@ STRATEGY_DIR = Path(__file__).resolve().parents[2] / "llm" / "strategies"
 （涨停/炸板池与热门池高度重叠；且它混含 `ZT`/`ZB`/`DT`，按它收窄还要维护
 `OBSERVED_POOL_TYPES` —— 该常量与旋钮 `EC_STRATEGY_POOL_TYPES` 已随本次改动删除）。
 
-票池仍会被 `STRATEGY_MAX_UNIVERSE`（默认 80）截断，**截断后的顺序就是 LLM 配额的归属顺序**，
+> **2026-12-21 拍板：候选池跑 Top 10。** 部署 env（`deploy/env/emotion-core.env`，gitignored）
+> 设 `EC_STRATEGY_MAX_UNIVERSE=10`：候选池 = `watchlist` + `hot_rank` 前 10（`STRATEGY_HOT_N`
+> 不变，仅总上限截断到 10）。15 策略 × 10 只 = **150 组合 < 默认配额 200**，全覆盖、不撞
+> `STRATEGY_MAX_LLM` 顶（此前 18 只 × 15 = 270 组合，200 配额每轮漏 70 组）。同时 eod 单元
+> `EC_LLM_MODEL` 由 agnes 切 **`nvidia-free`**（本机 New API 网关，实测 ~3s/次，2026-12-21 补跑
+> 22:36–23:35 共 200 次调用 / 入库 173 / BUY 30、WATCH 96、PASS 47，退出码 0；27 组输出契约
+> 解析失败、10 组触配额顶，快照 `var/strategy_reports/strategy_2026-12-21.json`）。注意
+> `STRATEGY_MAX_UNIVERSE` 是 CONFIG 字段，改值会让 `config_hash()` 换代（新信号带新指纹，
+> 历史行不动）。
+
+票池仍会被 `STRATEGY_MAX_UNIVERSE`（默认 80；2026-12-21 起部署值 **10**）截断，**截断后的顺序就是 LLM 配额的归属顺序**，
 所以两条查询都强制 `ORDER BY`：缺了它，同一交易日重跑会得到不同票池，「跑过哪些组合」不可
 复现。排序主键取 `code`（自选）与 `rank, code`（热门）而非连板高度，是可复现性优先。
 （历史提示：若日后重新引入 `limit_pool_em`，注意 `DT` 行的 `first_seal` 存的是**空串而非
