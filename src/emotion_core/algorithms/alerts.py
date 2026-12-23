@@ -100,6 +100,23 @@ def ack(ids: list[int]) -> int:
     return int(df["n"].iloc[0])
 
 
+def ack_stale_review_warns(before_date: str) -> int:
+    """自动确认早于 ``before_date``（YYYY-MM-DD）的陈旧 review WARN 告警。
+
+    仅清理历史交易日遗留的 ``source='review' AND level='WARN'``，不碰 ERROR 级或当日告警。
+    """
+    items = pending(100)
+    stale_ids: list[int] = []
+    for item in items:
+        if item.get("source") != "review" or item.get("level") != "WARN":
+            continue
+        detail = str(item.get("detail") or "")
+        day = detail[:10]
+        if len(day) == 10 and day[4] == "-" and day[7] == "-" and day < before_date:
+            stale_ids.append(int(item["id"]))
+    return ack(stale_ids) if stale_ids else 0
+
+
 def _push(md: str, trade_date: Any = None) -> bool:
     """webhook 触达接缝（唯一知道 notify 的地方）：延迟导入，notify 未就位则静默跳过。
 

@@ -817,6 +817,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(payload, status)
             return
 
+        if parsed.path == "/api/alerts/ack-stale-review":
+            if self.headers.get("X-Portal-Action") != "1":
+                self._send_json({"ok": False, "error": "missing X-Portal-Action"}, 403)
+                return
+            try:
+                from emotion_core.algorithms import alerts as alerts_mod
+                from emotion_core.utils.db import query_df
+
+                newest = query_df("SELECT max(date) d FROM derived_bar")["d"].iloc[0]
+                if newest is None:
+                    self._send_json({"ok": True, "acked": 0, "before_date": None})
+                    return
+                before = newest.isoformat()
+                acked = alerts_mod.ack_stale_review_warns(before)
+                self._send_json({"ok": True, "acked": acked, "before_date": before})
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(exc)}, 500)
+            return
+
         if parsed.path == "/api/feedback/trade":
             from emotion_core.services.feedback_service import record_trade_feedback
             from emotion_core.utils.dates import today_sh

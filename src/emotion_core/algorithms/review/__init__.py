@@ -1278,16 +1278,41 @@ def _caliber(trade_date: date) -> dict:
     }
 
 
+#: 轻微对账差异阈值：无缺数警示且仅差 <=2 只个股（多为涨停价四舍五入/停复牌口径差）
+#: 仅在报告正文标注 PARTIAL，不污染运维告警队列；>=3 行或缺池/缺数才入 alert。
+_MINOR_DIFF_MAX = 2
+
+
 def _alert_usability(trade_date: date, d: dict) -> None:
     """A2-7：报告可用性非 OK → 入 alert（WARN 级，可确认追踪）。
 
     ★2026-09-29 加新鲜度闸：只对**最近 _ALERT_WITHIN_DAYS 个交易日内**的报告告警。
-    参照系取 derived_bar 最近日（而非 today_sh）——回补历史日时，参照系就是被回补
-    到的最新那天，判定与「当下」一致；非交易日不误判。
-    报告正文的可用性标记不受影响，仍然照常渲染。
+    ★2026-12-23 降噪：
+      1) 当日报告 OK 时，自动确认更早交易日遗留的 review WARN 告警，避免老告警常驻门户；
+      2) 仅出现 <= _MINOR_DIFF_MAX 行轻微对账差异且无缺数警示时，报告正文照常标 PARTIAL，
+         不入运维 alert 队列。
     """
     u = d.get("usability") or _usability(d)
     if u["state"] == "OK":
+        try:
+            from emotion_core.algorithms import alerts
+
+            acked = alerts.ack_stale_review_warns(trade_date.isoformat())
+            if acked:
+                log.info("%s 报告可用性 OK：已自动确认 %d 条历史 review WARN 告警", trade_date, acked)
+        except Exception:  # noqa: BLE001
+            log.debug("自动确认历史 review 告警失败（不拦发布）")
+        return
+    q = d.get("quality") or {}
+    diff = q.get("diff")
+    warns = q.get("warns") or []
+    if u["state"] == "PARTIAL" and diff is not None and len(diff) <= _MINOR_DIFF_MAX and not warns:
+        log.info(
+            "%s 报告可用性 PARTIAL（对账差异 %d 行 <= %d 且无缺数警示）：仅正文标注，不入运维告警",
+            trade_date,
+            len(diff),
+            _MINOR_DIFF_MAX,
+        )
         return
     try:
         from emotion_core.utils.db import query_df
