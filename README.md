@@ -52,7 +52,7 @@ A 股市场情绪周期 · 事实底座 · 决策系统
 - **数据层**：39 张表 DDL（`data/schema.py`，已彻底脱钩退役的 Emotion-CPT，`cpt_*` 表已清理；Phase 4 新增 `market_day_embedding` / `trigger_assessment` 旁路表）。
 - **编排层**：`orchestration/daily.py` **14 步**（带声明式产出断言，空产出标 `DEGRADED` 并告警）。
 - **部署与 systemd**：15 个 systemd 单元真相源已收回本仓 `deploy/systemd/`，通过 `python scripts/sync_systemd_units.py --check` 与 `/etc/systemd/system` 逐字节对账；时区统一显式写在 `.timer` 的 `OnCalendar`（`Asia/Shanghai`）。
-- **展示层与 LLM**：Web 面板 `:8098`（nginx 前缀 `/ecpt/emotion`），极简暖白翡翠绿双栏复盘工作台，顶栏 4 大业务区（复盘 / 策略 / 个股 / 推演），首页集成 Owner 层盘中首板实证卡与交易反馈闭环，策略页内置 Lab 15 策略双口径绩效榜联动；LLM 除远端 profile 外，已内置本机向量模型（`llm/vector.py`）与决策模型（`llm/decision.py`）客户端，均默认关闭、fail-soft 降级。
+- **展示层与 LLM**：Web 面板 `:8098`（nginx 前缀 `/ecpt/emotion`），极简暖白翡翠绿双栏复盘工作台，顶栏 5 大业务区（助手 / 复盘 / 策略 / 个股 / 推演）；2026-12-30 新增「个人波段助手」（`/advisor`：大盘温度计 + 持仓盯盘增删改平 + 今日精选 2~3 只与大白话理由），飞书推送已切换为 `EMOTION_ADVISOR_PUSH=1`、`EMOTION_PUSH_WATCH=0`（老代码已归档至 `old` / `origin/old` @ `0b983d6`）；首页集成 Owner 层盘中首板实证卡与交易反馈闭环，策略页内置 Lab 15 策略双口径绩效榜联动；LLM 除远端 profile 外，已内置本机向量模型（`llm/vector.py`）与决策模型（`llm/decision.py`）客户端，均默认关闭、fail-soft 降级。
 
 ### cron：Wind 额度渐进拉取（2026-10-15 装，兜底位）
 
@@ -253,12 +253,11 @@ emotion-core/
 │   ├── evidence/                     取证材料（合并分析 + 展示层取证）
 │   └── archive-lkl/                  ★ lkl 策略规格书归档（只读，46 文件）
 ├── src/emotion_core/
-│   ├── core/          Rust 算法核心（.so）
-│   ├── algorithms/    Python 算法外壳（PyO3）+ 个股判定
-│   ├── data/          数据层（DB + 同步 + 回填 + 清理 + 独立交易日历）
+│   ├── algorithms/    纯 Python 算法层（状态机/梯队/淘汰/个股判定/swing_advisor 波段助手）
+│   ├── data/          数据层（DB + 同步 + 回填 + 清理 + 独立交易日历 + 持仓 CRUD）
 │   ├── orchestration/ 编排层（daily.py 14 步 + systemd）
-│   ├── presentation/  展示层（直观/逻辑/算法/策略/个股 5 页 + 14 条 `/api/*` 路由）
-│   ├── services/      服务层（覆盖率门槛/校准/LLM/个股诊断/历史信号回填 CLI）
+│   ├── presentation/  展示层（助手/直观/逻辑/算法/策略/个股 6 页 + `/api/*` 路由）
+│   ├── services/      服务层（覆盖率门槛/校准/LLM/个股诊断/advisor_service/通知/回填 CLI）
 │   ├── llm/           LLM 层（4 profile + 回退链 + prompts/strategies）
 │   ├── domain/        契约层（bar / ladder / market / position / signal / snapshot）
 │   └── utils/         工具层（db/dates/price/config）
