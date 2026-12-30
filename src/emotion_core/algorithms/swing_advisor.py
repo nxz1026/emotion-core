@@ -16,7 +16,7 @@ from emotion_core.domain.holding import Levels
 STOP_LOSS_PCT: Final[float] = 0.07
 TRAILING_ACTIVATE_PCT: Final[float] = 0.10
 TRAILING_DRAWDOWN_PCT: Final[float] = 0.05
-EXTREME_ICE_LIMIT_DOWN: Final[int] = 30
+EXTREME_ICE_LIMIT_DOWN: Final[int] = 50
 MAX_5D_RUNUP_PCT: Final[float] = 25.0
 
 SWING_STRATEGIES: Final[frozenset[str]] = frozenset(
@@ -109,7 +109,11 @@ def market_temperature(market_stat: dict[str, Any] | None) -> dict[str, Any]:
     is_extreme_ice = (
         phase == "冰点"
         or force_liquidate
-        or (limit_down_count is not None and limit_down_count >= EXTREME_ICE_LIMIT_DOWN)
+        or (
+            limit_down_count is not None
+            and limit_down_count >= EXTREME_ICE_LIMIT_DOWN
+            and (limit_up_count is None or limit_down_count >= limit_up_count)
+        )
     )
 
     if empty:
@@ -146,7 +150,9 @@ def market_temperature(market_stat: dict[str, Any] | None) -> dict[str, Any]:
         parts.append(f"当前涨停 {up_text} 家、跌停 {down_text} 家。")
     if force_liquidate:
         parts.append("盘面出现强制出清信号。")
-    if buy_window is False:
+    if buy_window is False or (
+        isinstance(buy_window, str) and buy_window.strip().upper() == "NONE"
+    ):
         parts.append("当前不在建议开仓窗口。")
 
     return {
@@ -263,25 +269,47 @@ def evaluate_holding(
     ma10 = _ma(closes, 10)
     ma20 = _ma(closes, 20)
 
-    peak_bars = valid_bars
-    if entry_dt is not None:
-        after_entry = [
-            b for b in valid_bars if b["date"] is not None and b["date"] >= entry_dt
-        ]
-        if after_entry:
-            peak_bars = after_entry
-    highs = [b["high"] for b in peak_bars]
-    peak_price = round(max([*highs, safe_cost, current_price]), 3)
-    max_pnl_pct = round(peak_price / safe_cost - 1.0, 6) if safe_cost > 0 else None
-    drawdown_from_peak_pct = (
-        round((peak_price - current_price) / peak_price, 6) if peak_price > 0 else None
+    bar_dates = [b["date"] for b in valid_bars if b["date"] is not None]
+    last_bar_date = max(bar_dates) if bar_dates else None
+    is_newly_opened = bool(
+        entry_dt is not None and last_bar_date is not None and entry_dt > last_bar_date
     )
+
+    if is_newly_opened:
+        # 建仓日在最新行情之后：绝不回退拿买入前历史高点算峰值，也不提前跑止损/止盈
+        peak_price = round(safe_cost if safe_cost > 0 else current_price, 3)
+        max_pnl_pct = 0.0
+        drawdown_from_peak_pct = 0.0
+    else:
+        peak_candidates: list[float] = []
+        if entry_dt is not None:
+            after_entry = [
+                b for b in valid_bars if b["date"] is not None and b["date"] >= entry_dt
+            ]
+            if after_entry:
+                for b in after_entry:
+                    # 买入当日只用收盘价，避免盘中早盘冲高误触发移动止盈
+                    if b["date"] == entry_dt:
+                        peak_candidates.append(b["close"])
+                    else:
+                        peak_candidates.append(b["high"])
+        if not peak_candidates:
+            peak_candidates = [b["high"] for b in valid_bars]
+        peak_price = round(max([*peak_candidates, safe_cost, current_price]), 3)
+        max_pnl_pct = round(peak_price / safe_cost - 1.0, 6) if safe_cost > 0 else None
+        drawdown_from_peak_pct = (
+            round((peak_price - current_price) / peak_price, 6) if peak_price > 0 else None
+        )
 
     stop_loss_price = round(safe_cost * (1 - STOP_LOSS_PCT), 2)
     trailing_stop_price = (
-        round(peak_price * (1 - TRAILING_DRAWDOWN_PCT), 2)
-        if max_pnl_pct is not None and max_pnl_pct >= TRAILING_ACTIVATE_PCT
-        else None
+        None
+        if is_newly_opened
+        else (
+            round(peak_price * (1 - TRAILING_DRAWDOWN_PCT), 2)
+            if max_pnl_pct is not None and max_pnl_pct >= TRAILING_ACTIVATE_PCT
+            else None
+        )
     )
 
     cpt_used = bool(
@@ -315,45 +343,58 @@ def evaluate_holding(
             f"从高点回撤 {drawdown_from_peak_pct * 100:.2f}%。"
         )
 
-    if pnl_pct is not None and pnl_pct <= -STOP_LOSS_PCT:
+    if is_newly_opened:
+        action = "HOLD"
+        action_label = "刚建仓"
+        trigger_reason = (
+            "建仓日在最新行情之后，等待买入后首个交易日行情再做止损/止盈判定。"
+        )
+        reasons.append(trigger_reason)
+    elif pnl_pct is not None and pnl_pct <= -STOP_LOSS_PCT:
         action = "SELL"
         action_label = "止损卖出"
-        reasons.append(
+        trigger_reason = (
             f"亏损已达到 {abs(pnl_pct * 100):.2f}%，触发 -{STOP_LOSS_PCT * 100:.0f}% "
             f"止损线（{stop_loss_price:.2f} 元），先卖出保住本金。"
         )
+        reasons.append(trigger_reason)
     elif trailing_stop_price is not None and current_price <= trailing_stop_price:
         action = "SELL"
         action_label = "移动止盈"
-        reasons.append(
+        trigger_reason = (
             f"此前盈利超过 {TRAILING_ACTIVATE_PCT * 100:.0f}%，现价已跌破移动止盈线 "
             f"{trailing_stop_price:.2f} 元（高点回撤超 {TRAILING_DRAWDOWN_PCT * 100:.0f}%），"
             "落袋为安。"
         )
+        reasons.append(trigger_reason)
     elif support_price is not None and current_price < support_price:
         if temp["is_extreme_ice"]:
             action = "SELL"
             action_label = "破位卖出"
-            reasons.append(
+            trigger_reason = (
                 f"现价跌破{support_label} {support_price:.2f} 元，且市场处于寒冬冰点，"
                 "破位叠加情绪极差，果断卖出避险。"
             )
+            reasons.append(trigger_reason)
         else:
             action = "TRIM"
             action_label = "破位减仓"
-            reasons.append(
+            trigger_reason = (
                 f"现价跌破{support_label} {support_price:.2f} 元，走势转弱，先减仓控制风险。"
             )
+            reasons.append(trigger_reason)
     elif temp["is_extreme_ice"]:
         action = "TRIM"
         action_label = "冰点避险减仓"
-        reasons.append(
+        trigger_reason = (
             "虽然个股还没破位，但市场处于寒冬冰点，亏钱效应强，主动减仓降低风险。"
         )
+        reasons.append(trigger_reason)
     else:
         action = "HOLD"
         action_label = "继续持有"
-        reasons.append("走势尚未触发止损、移动止盈或破位条件，按计划继续持有。")
+        trigger_reason = "走势尚未触发止损、移动止盈或破位条件，按计划继续持有。"
+        reasons.append(trigger_reason)
 
     reasons.append(f"市场温度：{temp['label']}。{temp['summary']}")
     if trailing_stop_price is not None:
@@ -361,7 +402,7 @@ def evaluate_holding(
     if target_price is not None:
         reasons.append(f"上方结构目标参考位：{target_price:.2f} 元，到目标可考虑分批止盈。")
 
-    headline = f"{name}（{code}）{action_label}：现价 {current_price:.2f} 元，{reasons[0]}"
+    headline = f"{name}（{code}）{action_label}：{trigger_reason}"
 
     return {
         "code": code,
@@ -428,6 +469,8 @@ def select_daily_picks(
             continue
         if bool(raw.get("is_one_word")) or bool(raw.get("is_limit_down")):
             continue
+        if bool(raw.get("is_limit_up")):
+            continue
         runup_5d = _to_float(raw.get("pct_chg_5d"))
         if runup_5d is not None and runup_5d > MAX_5D_RUNUP_PCT:
             continue
@@ -445,6 +488,7 @@ def select_daily_picks(
         strategies: list[str] = []
         strategy_keys: list[str] = []
         scores: list[float] = []
+        buy_count = 0
         for item in items:
             key = item["_strategy"] or "fallback_trend"
             label = STRATEGY_LABELS.get(item["_strategy"], item["_strategy"] or "趋势精选")
@@ -455,6 +499,11 @@ def select_daily_picks(
             score_val = _to_float(item.get("score"))
             if score_val is not None:
                 scores.append(score_val)
+            if (
+                item["_source"] != "fallback_trend"
+                and str(item.get("action") or "").strip().upper() == "BUY"
+            ):
+                buy_count += 1
 
         score = round(sum(scores) / len(scores), 1) if scores else 0.0
         name = next(
@@ -480,14 +529,18 @@ def select_daily_picks(
         ma5 = next((v for it in items if (v := _to_float(it.get("ma5"))) is not None), None)
         ma10 = next((v for it in items if (v := _to_float(it.get("ma10"))) is not None), None)
         ma20 = next((v for it in items if (v := _to_float(it.get("ma20"))) is not None), None)
-        reason_raw = next(
+        reason_candidates = [
             (
-                str(it.get("reason") or "").strip()
-                for it in items
-                if str(it.get("reason") or "").strip()
-            ),
-            "",
-        )
+                item["_source"] != "fallback_trend"
+                and str(item.get("action") or "").strip().upper() == "BUY",
+                _to_float(item.get("score")) or 0.0,
+                str(item.get("reason") or "").strip(),
+            )
+            for item in items
+            if str(item.get("reason") or "").strip()
+        ]
+        reason_candidates.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        reason_raw = reason_candidates[0][2] if reason_candidates else ""
         source = items[0]["_source"]
         trend_ok = bool(close is not None and ma20 is not None and close > ma20)
 
@@ -557,6 +610,7 @@ def select_daily_picks(
                 "invalidation": invalidation,
                 "watch_zone": watch_zone,
                 "source": source,
+                "_buy_count": buy_count,
                 "_strategy_count": len(strategy_keys),
                 "_trend_ok": trend_ok,
             }
@@ -564,6 +618,8 @@ def select_daily_picks(
 
     picks.sort(
         key=lambda p: (
+            -int(p["_buy_count"] > 0),
+            -int(p["_buy_count"]),
             -int(p["_strategy_count"]),
             -int(bool(p["_trend_ok"])),
             -float(p["score"]),
@@ -572,6 +628,7 @@ def select_daily_picks(
     )
     selected = picks[:effective_limit]
     for pick in selected:
+        pick.pop("_buy_count", None)
         pick.pop("_strategy_count", None)
         pick.pop("_trend_ok", None)
     return selected

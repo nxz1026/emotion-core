@@ -15,6 +15,10 @@
   - 新增 `/advisor` 个人助手页面（`advisor.html`、`advisor.js`、`dashboard.css` 样式）、顶栏第一位「助手」导航、`GET /api/advisor/brief` 及 `/api/positions{,/update,/close,/delete}` 四条写接口；修复 `strategy_signal.name` 存策略键名及 `server.py` 局部变量 `date` 遮蔽问题；
   - `services/notify.py` 新增 `push_advisor_daily`（受 `EMOTION_ADVISOR_PUSH=1` 控制，默认关，webhook 优先 `EMOTION_ADVISOR_WEBHOOK_URL` 并回退 `LKL_WEBHOOK_URL`），并在 `orchestration/daily.py` 的 `health` 步末尾 fail-soft 调用。
 - **文档与上线验证（`29a3908`）**：同步更新 `README.md`；重启 `emotion-core-dash.service` 并只读实测 `/advisor`、`/api/advisor/brief`、`/static/advisor.js`、`/` 均返回 200。
+- **审计修复（P1 + P2）**：
+  - `swing_advisor.py`：极端冰点阈值收紧为「跌停 ≥ 50 且跌停 ≥ 涨停」（避免 69 涨停 / 30 跌停的活跃日误判冰点）；修复 `buy_window="NONE"` 字符串死代码判断；建仓日在最新行情之后时返回「刚建仓」而非回退拿买入前历史高点算峰值；买入当日只取收盘价不取盘中最高价防误触发移动止盈；`headline` 改为直出核心触发原因消除重复；波段精选优先 `BUY` 信号与最高分 `BUY` 理由，并过滤当日涨停（`is_limit_up`）票。
+  - `advisor_service.py`：关联 `derived_bar.is_limit_up`，持仓名称改为批量查询消除 N+1。
+  - `advisor.js`：编辑与卖出弹窗补充空值/正数校验，避免误发 400。
 
 ### 重构与演进 · 2026-12-15 v2 重构（治理/减法/反馈闭环/策略评估/本机模型）与退役清理
 

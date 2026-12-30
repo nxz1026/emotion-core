@@ -268,7 +268,12 @@ class TestDailyBrief:
             ],
             stock_rows=[{"code": "601811", "name": "新华文轩", "is_st": False}],
             derived_rows=[
-                {"code": "601811", "is_one_word": False, "is_limit_down": False}
+                {
+                    "code": "601811",
+                    "is_limit_up": False,
+                    "is_one_word": False,
+                    "is_limit_down": False,
+                }
             ],
             bars={"601811": _make_bars("601811", last_close=10.3, last_pre_close=10.0)},
             holding_names={"601811": "新华文轩"},
@@ -326,7 +331,12 @@ class TestDailyBrief:
             ],
             bars={"000001": _make_bars("000001", last_close=10.3, last_pre_close=10.0)},
             derived_rows=[
-                {"code": "000001", "is_one_word": False, "is_limit_down": False}
+                {
+                    "code": "000001",
+                    "is_limit_up": False,
+                    "is_one_word": False,
+                    "is_limit_down": False,
+                }
             ],
         )
         monkeypatch.setattr(adv.holding_store, "open_positions_full", lambda: [])

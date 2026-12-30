@@ -91,18 +91,32 @@
         var card = btn.closest(".advisor-item");
         if (!card) return;
         var pid = Number(card.dataset.posId);
-        var newPrice = window.prompt("修改成本价（元）", card.dataset.cost || "");
-        if (newPrice === null) return;
-        var newShares = window.prompt("修改股数", card.dataset.shares || "");
-        if (newShares === null) return;
-        var newNote = window.prompt("修改备注（可留空）", card.dataset.note || "");
-        if (newNote === null) return;
-        postJson("/api/positions/update", {
-            id: pid,
-            entry_price: Number(newPrice),
-            shares: Number(newShares),
-            note: newNote.trim(),
-        })
+        var priceRaw = window.prompt("修改成本价（元，留空保持不变）", card.dataset.cost || "");
+        if (priceRaw === null) return;
+        var sharesRaw = window.prompt("修改股数（留空保持不变）", card.dataset.shares || "");
+        if (sharesRaw === null) return;
+        var noteRaw = window.prompt("修改备注（可留空）", card.dataset.note || "");
+        if (noteRaw === null) return;
+
+        var payload = { id: pid, note: noteRaw.trim() };
+        if (priceRaw.trim() !== "") {
+            var priceNum = Number(priceRaw.trim());
+            if (!Number.isFinite(priceNum) || priceNum <= 0) {
+                showToast("成本价必须是正数", true);
+                return;
+            }
+            payload.entry_price = priceNum;
+        }
+        if (sharesRaw.trim() !== "") {
+            var sharesNum = Number(sharesRaw.trim());
+            if (!Number.isInteger(sharesNum) || sharesNum <= 0) {
+                showToast("股数必须是正整数", true);
+                return;
+            }
+            payload.shares = sharesNum;
+        }
+
+        postJson("/api/positions/update", payload)
             .then(function () {
                 showToast("已更新持仓，正在刷新…", false);
                 setTimeout(function () { window.location.reload(); }, 300);
@@ -118,10 +132,17 @@
         var pid = Number(card.dataset.posId);
         var code = card.dataset.code || "";
         var defPrice = card.dataset.price || card.dataset.cost || "";
-        var sellPrice = window.prompt("标记卖出 " + code + "，成交价（元）", defPrice);
-        if (sellPrice === null) return;
+        var sellRaw = window.prompt("标记卖出 " + code + "，成交价（元，留空不填价）", defPrice);
+        if (sellRaw === null) return;
         var payload = { id: pid, closed_date: cfg.defaultDate || undefined };
-        if (sellPrice.trim() !== "") payload.close_price = Number(sellPrice);
+        if (sellRaw.trim() !== "") {
+            var sellNum = Number(sellRaw.trim());
+            if (!Number.isFinite(sellNum) || sellNum <= 0) {
+                showToast("成交价必须是正数", true);
+                return;
+            }
+            payload.close_price = sellNum;
+        }
         postJson("/api/positions/close", payload)
             .then(function () {
                 showToast("已标记卖出，正在刷新…", false);

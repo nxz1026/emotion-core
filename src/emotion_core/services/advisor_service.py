@@ -30,7 +30,7 @@ ORDER BY score DESC, code
 """
 _STOCK_BASIC_BY_CODES_SQL = "SELECT code, name, is_st FROM stock_basic WHERE code = ANY(%s)"
 _DERIVED_BY_CODES_SQL = (
-    "SELECT code, is_one_word, is_limit_down FROM derived_bar "
+    "SELECT code, is_limit_up, is_one_word, is_limit_down FROM derived_bar "
     "WHERE code = ANY(%s) AND date = %s"
 )
 _BARS_BY_CODES_SQL = """
@@ -52,7 +52,6 @@ WHERE b.date = %s AND COALESCE(s.is_st, false) = false
 ORDER BY b.amount DESC NULLS LAST
 LIMIT 50
 """
-_HOLDING_NAME_SQL = "SELECT name FROM stock_basic WHERE code = %s"
 _HOLDING_BARS_SQL = """
 SELECT date, close, high, low, volume
 FROM (
@@ -348,6 +347,7 @@ def _build_signal_candidates(
                 "ma10": metrics.get("ma10"),
                 "ma20": metrics.get("ma20"),
                 "is_st": bool(stock.get("is_st")),
+                "is_limit_up": bool(drv.get("is_limit_up")),
                 "is_one_word": bool(drv.get("is_one_word")),
                 "is_limit_down": bool(drv.get("is_limit_down")),
                 "source": "strategy_signal",
@@ -401,6 +401,7 @@ def _fallback_picks(
                 "ma10": metrics.get("ma10"),
                 "ma20": ma20,
                 "is_st": False,
+                "is_limit_up": bool(drv.get("is_limit_up")),
                 "is_one_word": bool(drv.get("is_one_word")),
                 "is_limit_down": bool(drv.get("is_limit_down")),
                 "source": "fallback_trend",
@@ -456,15 +457,26 @@ def _evaluate_positions(
     use_cpt: bool,
 ) -> list[dict[str, Any]]:
     positions = holding_store.open_positions_full()
-    holdings: list[dict[str, Any]] = []
+    valid_positions: list[tuple[dict[str, Any], str]] = []
+    codes: list[str] = []
     for pos in positions:
         code = _try_norm_code(pos.get("code"))
         if code is None:
             log.warning("持仓 code 非法：%r，跳过", pos.get("code"))
             continue
+        valid_positions.append((pos, code))
+        if code not in codes:
+            codes.append(code)
+    names_map: dict[str, str] = {}
+    if codes:
+        for row in _rows(query_df(_STOCK_BASIC_BY_CODES_SQL, (codes,))):
+            code = _try_norm_code(row.get("code"))
+            if code is not None:
+                names_map[code] = str(row.get("name") or "")
+    holdings: list[dict[str, Any]] = []
+    for pos, code in valid_positions:
         entry_date = _parse_date(pos.get("entry_date"))
-        name_rows = _rows(query_df(_HOLDING_NAME_SQL, (code,)))
-        name = str(name_rows[0].get("name") or "") if name_rows else ""
+        name = names_map.get(code, "")
         bars = _rows(
             query_df(_HOLDING_BARS_SQL, (code, trade_date, entry_date or trade_date))
         )

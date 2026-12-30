@@ -52,7 +52,7 @@ def test_constants():
     assert STOP_LOSS_PCT == 0.07
     assert TRAILING_ACTIVATE_PCT == 0.10
     assert TRAILING_DRAWDOWN_PCT == 0.05
-    assert EXTREME_ICE_LIMIT_DOWN == 30
+    assert EXTREME_ICE_LIMIT_DOWN == 50
     assert MAX_5D_RUNUP_PCT == 25.0
     assert len(SWING_STRATEGIES) == 8
 
@@ -99,13 +99,27 @@ def test_market_temperature_empty():
         assert res["summary"]
 
 
-def test_market_temperature_limit_down_over_30():
-    res = market_temperature(
+def test_market_temperature_limit_down_threshold():
+    # 涨停 69 / 跌停 30 的发酵日不应误判为寒冬冰点
+    warm = market_temperature(
+        {"phase": "发酵", "limit_up_count": 69, "limit_down_count": 30}
+    )
+    assert warm["is_extreme_ice"] is False
+    assert warm["level"] == "warm"
+    # 跌停 >= 50 且跌停家数 >= 涨停家数才触发极端冰点
+    cold = market_temperature(
         {"phase": "正常", "limit_up_count": 30, "limit_down_count": EXTREME_ICE_LIMIT_DOWN}
     )
-    assert res["is_extreme_ice"] is True
-    assert res["level"] == "cold"
-    assert res["label"] == "寒冬冰点"
+    assert cold["is_extreme_ice"] is True
+    assert cold["level"] == "cold"
+    assert cold["label"] == "寒冬冰点"
+
+
+def test_market_temperature_buy_window_none_string():
+    res = market_temperature(
+        {"phase": "退潮", "limit_up_count": 40, "limit_down_count": 10, "buy_window": "NONE"}
+    )
+    assert "当前不在建议开仓窗口" in res["summary"]
 
 
 def test_market_temperature_nan_and_force_liquidate():
@@ -146,6 +160,39 @@ def test_evaluate_holding_stop_loss():
     assert res["pnl_pct"] <= -STOP_LOSS_PCT
     assert res["pnl_pct_display"] < 0
     assert res["levels"]["stop_loss_price"] == 9.3
+    assert "当前价" not in res["headline"]
+    assert "触发 -7% 止损线" in res["headline"]
+
+
+def test_evaluate_holding_entry_date_after_last_bar_does_not_use_history_peak():
+    # 买入前曾涨到 12.0，不能拿买入前的历史高点误触发移动止盈
+    bars = [
+        _bar(date(2026, 1, 1), 11.5, 12.0),
+        _bar(date(2026, 1, 2), 10.0, 10.2),
+    ]
+    res = evaluate_holding(
+        **_hold_args(cost=10.0, entry_date=date(2026, 1, 5), bars=bars)
+    )
+    assert res["action"] == "HOLD"
+    assert res["action_label"] == "刚建仓"
+    assert res["needs_attention"] is False
+    assert res["levels"]["trailing_stop_price"] is None
+    assert res["max_pnl_pct"] == 0.0
+    assert res["peak_price"] == 10.0
+
+
+def test_evaluate_holding_entry_day_intraday_high_ignored_for_peak():
+    # 买入当日早盘曾冲高 11.5、收盘 10.0，不能误判盈利超 10% 回撤移动止盈
+    bars = [
+        _bar(date(2026, 1, 1), 10.0, 11.5),
+    ]
+    res = evaluate_holding(
+        **_hold_args(cost=10.0, entry_date=date(2026, 1, 1), bars=bars)
+    )
+    assert res["action"] == "HOLD"
+    assert res["action_label"] == "继续持有"
+    assert res["levels"]["trailing_stop_price"] is None
+    assert res["peak_price"] == 10.0
 
 
 def test_evaluate_holding_trailing_take_profit():
@@ -266,6 +313,7 @@ def test_select_daily_picks_filters():
         _cand(code="000002", name="*st退市"),
         _cand(code="000003", name="正常股", is_st=True),
         _cand(code="000004", name="一字板", is_one_word=True),
+        _cand(code="000009", name="普通涨停", is_limit_up=True),
         _cand(code="000005", name="跌停股", is_limit_down=True),
         _cand(code="000006", name="暴涨股", pct_chg_5d=25.1),
         _cand(code="000007", name="非波段", strategy="dragon_leader"),
@@ -274,6 +322,43 @@ def test_select_daily_picks_filters():
     picks = select_daily_picks(candidates, limit=10)
     codes = [p["code"] for p in picks]
     assert codes == ["000008"]
+
+
+def test_select_daily_picks_buy_beats_watch_and_picks_best_reason():
+    candidates = [
+        _cand(
+            code="600010",
+            action="WATCH",
+            strategy="bull_trend",
+            score=70.0,
+            reason="WATCH低分理由",
+        ),
+        _cand(
+            code="600010",
+            action="WATCH",
+            strategy="shrink_pullback",
+            score=65.0,
+            reason="WATCH另一条",
+        ),
+        _cand(
+            code="600011",
+            action="BUY",
+            strategy="bull_trend",
+            score=82.0,
+            reason="BUY高分核心理由",
+        ),
+        _cand(
+            code="600011",
+            action="WATCH",
+            strategy="ma_golden_cross",
+            score=95.0,
+            reason="WATCH更高分但不应抢BUY理由",
+        ),
+    ]
+    picks = select_daily_picks(candidates, limit=3)
+    assert [p["code"] for p in picks] == ["600011", "600010"]
+    assert "BUY高分核心理由" in picks[0]["why"]
+    assert "_buy_count" not in picks[0]
 
 
 def test_select_daily_picks_resonance_priority():
