@@ -158,3 +158,99 @@ class TestReads:
         assert h is not None and h.code == "601811"
         assert seen["params"] == ("601811",)
         assert "status = 'OPEN'" in seen["sql"] and "LIMIT 1" in seen["sql"]
+
+
+class TestCrud:
+    def test_open_positions_full_maps_rows(self, monkeypatch):
+        df = pd.DataFrame(
+            [
+                {
+                    "id": 7,
+                    "code": "1811",
+                    "entry_date": D,
+                    "entry_price": 8.5,
+                    "shares": 1000,
+                    "status": "OPEN",
+                    "note": None,
+                },
+                {
+                    "id": 8,
+                    "code": "BAD",
+                    "entry_date": D,
+                    "entry_price": 1.0,
+                    "shares": 1,
+                    "status": "OPEN",
+                    "note": "x",
+                },
+            ]
+        )
+        seen: dict[str, Any] = {}
+
+        def _q(sql: str, params: Any = ()) -> pd.DataFrame:
+            seen["sql"] = sql
+            return df
+
+        monkeypatch.setattr(hs, "query_df", _q)
+        out = hs.open_positions_full()
+        assert len(out) == 1
+        assert out[0] == {
+            "id": 7,
+            "code": "001811",
+            "entry_date": D,
+            "entry_price": 8.5,
+            "shares": 1000,
+            "status": "OPEN",
+            "note": "",
+        }
+        assert "status = 'OPEN'" in seen["sql"]
+        assert "ORDER BY entry_date, id" in seen["sql"]
+
+    def test_add_position_returns_id(self, monkeypatch):
+        rec = _Rec(row=(42,))
+        monkeypatch.setattr(hs, "transaction", lambda: rec)
+        assert hs.add_position("601811", 8.0, 1000, D, "测试") == 42
+        sql, params = rec.calls[0]
+        assert "INSERT INTO position" in sql and "RETURNING id" in sql
+        assert params == ("601811", D, 8.0, 1000, "测试")
+
+    def test_update_position_dynamic_set(self, monkeypatch):
+        rec = _Rec(row=(5,))
+        monkeypatch.setattr(hs, "transaction", lambda: rec)
+        assert hs.update_position(5, entry_price=9.0, note="改") is True
+        sql, params = rec.calls[0]
+        assert "entry_price = %s" in sql and "note = %s" in sql
+        assert "shares = %s" not in sql and "entry_date = %s" not in sql
+        assert "status = 'OPEN'" in sql and "RETURNING id" in sql
+        assert params == (9.0, "改", 5)
+
+    def test_update_position_all_none_no_transaction(self, monkeypatch):
+        monkeypatch.setattr(hs, "transaction", lambda: pytest.fail("全 None 不该开事务"))
+        assert hs.update_position(5) is False
+
+    def test_update_position_no_row_false(self, monkeypatch):
+        monkeypatch.setattr(hs, "transaction", lambda: _Rec(row=None))
+        assert hs.update_position(5, shares=200) is False
+
+    def test_close_position(self, monkeypatch):
+        rec = _Rec(row=(5,))
+        monkeypatch.setattr(hs, "transaction", lambda: rec)
+        assert hs.close_position(5, close_price=10.0, closed_date=D) is True
+        sql, params = rec.calls[0]
+        assert "status = 'CLOSED'" in sql and "status = 'OPEN'" in sql
+        assert params == (10.0, D, 5)
+
+    def test_close_position_no_row_false(self, monkeypatch):
+        monkeypatch.setattr(hs, "transaction", lambda: _Rec(row=None))
+        assert hs.close_position(5) is False
+
+    def test_delete_position(self, monkeypatch):
+        rec = _Rec(row=(5,))
+        monkeypatch.setattr(hs, "transaction", lambda: rec)
+        assert hs.delete_position(5) is True
+        sql, params = rec.calls[0]
+        assert "DELETE FROM position" in sql and "RETURNING id" in sql
+        assert params == (5,)
+
+    def test_delete_position_no_row_false(self, monkeypatch):
+        monkeypatch.setattr(hs, "transaction", lambda: _Rec(row=None))
+        assert hs.delete_position(5) is False

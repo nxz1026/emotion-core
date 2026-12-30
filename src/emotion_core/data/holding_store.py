@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import date
 from typing import Any
 
 from emotion_core.domain.holding import Decision, Holding
@@ -27,6 +28,22 @@ _OPEN_SQL = f"{_POSITION_COLS} WHERE status = 'OPEN' ORDER BY entry_date, code"
 _BY_CODE_SQL = (
     f"{_POSITION_COLS} WHERE status = 'OPEN' AND code = %s ORDER BY entry_date DESC LIMIT 1"
 )
+
+_OPEN_FULL_SQL = (
+    "SELECT id, code, entry_date, entry_price, shares, status, note "
+    "FROM position WHERE status = 'OPEN' ORDER BY entry_date, id"
+)
+_INSERT_POSITION_SQL = """
+INSERT INTO position (code, entry_date, entry_price, shares, status, note)
+VALUES (%s, %s, %s, %s, 'OPEN', %s)
+RETURNING id
+"""
+_CLOSE_POSITION_SQL = """
+UPDATE position SET status = 'CLOSED', close_price = %s, closed_date = %s
+WHERE id = %s AND status = 'OPEN'
+RETURNING id
+"""
+_DELETE_POSITION_SQL = "DELETE FROM position WHERE id = %s RETURNING id"
 
 _INSERT_SQL = """
 INSERT INTO holding_decision (
@@ -139,3 +156,93 @@ def upsert_decision(d: Decision) -> int:
 
 def _ladder_dict(x: Any) -> dict:
     return {"side": x.side, "price": x.price, "pct": x.pct, "shares": x.shares, "why": x.why}
+
+
+def open_positions_full() -> list[dict[str, Any]]:
+    """全部在仓（`status='OPEN'`）的完整行，按开仓日、id 升序。"""
+    df = query_df(_OPEN_FULL_SQL)
+    out: list[dict[str, Any]] = []
+    for r in df.itertuples():
+        code = str(r.code).strip().zfill(6)
+        if not code.isdigit():
+            log.warning("position 里有非法 code=%r，跳过", r.code)
+            continue
+        out.append(
+            {
+                "id": int(r.id),
+                "code": code,
+                "entry_date": r.entry_date,
+                "entry_price": float(r.entry_price),
+                "shares": int(r.shares),
+                "status": r.status,
+                "note": r.note if isinstance(r.note, str) else "",
+            }
+        )
+    return out
+
+
+def add_position(
+    code: str, entry_price: float, shares: int, entry_date: date, note: str = ""
+) -> int:
+    """新增一笔在仓，返回 `position.id`。"""
+    with transaction() as conn:
+        row = conn.execute(
+            _INSERT_POSITION_SQL, (code, entry_date, entry_price, shares, note)
+        ).fetchone()
+    return int(row[0])
+
+
+def update_position(
+    position_id: int,
+    *,
+    entry_price: float | None = None,
+    shares: int | None = None,
+    entry_date: date | None = None,
+    note: str | None = None,
+) -> bool:
+    """只更新非 None 字段；全 None 时直接返回 False，不开事务。"""
+    fields: list[str] = []
+    params: list[Any] = []
+    if entry_price is not None:
+        fields.append("entry_price = %s")
+        params.append(entry_price)
+    if shares is not None:
+        fields.append("shares = %s")
+        params.append(shares)
+    if entry_date is not None:
+        fields.append("entry_date = %s")
+        params.append(entry_date)
+    if note is not None:
+        fields.append("note = %s")
+        params.append(note)
+    if not fields:
+        return False
+    sql = (
+        f"UPDATE position SET {', '.join(fields)} "
+        "WHERE id = %s AND status = 'OPEN' RETURNING id"
+    )
+    params.append(position_id)
+    with transaction() as conn:
+        row = conn.execute(sql, tuple(params)).fetchone()
+    return row is not None
+
+
+def close_position(
+    position_id: int,
+    *,
+    close_price: float | None = None,
+    closed_date: date | None = None,
+) -> bool:
+    """把一笔在仓标记为 CLOSED；无匹配行返回 False。"""
+    with transaction() as conn:
+        row = conn.execute(
+            _CLOSE_POSITION_SQL, (close_price, closed_date, position_id)
+        ).fetchone()
+    return row is not None
+
+
+def delete_position(position_id: int) -> bool:
+    """删除一笔持仓记录；无匹配行返回 False。"""
+    with transaction() as conn:
+        row = conn.execute(_DELETE_POSITION_SQL, (position_id,)).fetchone()
+    return row is not None
