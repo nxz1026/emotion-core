@@ -330,7 +330,7 @@ class TestStaticAssetWiring:
 
     def test_assets_referenced_by_templates_exist(self):
         root = Path(server.__file__).parent
-        assert _referenced_assets() == {"dashboard.css", "stock.js"}
+        assert _referenced_assets() == {"dashboard.css", "stock.js", "advisor.js"}
         missing = sorted(n for n in _referenced_assets() if not (root / "static" / n).is_file())
         assert missing == []
 

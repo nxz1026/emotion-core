@@ -41,6 +41,7 @@ BASE_PATH = os.environ.get("EMOTION_BASE_PATH", "/emotion")
 _jinja = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 
 ROUTES = {
+    "advisor": "advisor",
     "intuitive": "intuitive",
     "logic": "logic",
     "algorithm": "algorithm",
@@ -582,7 +583,42 @@ def render_dashboard(layer: str, **extra) -> str:
         "recent_dates": snapshot.recent_snapshots_ctx(selected),
     }
 
-    if layer == "intuitive":
+    if layer == "advisor":
+        from emotion_core.services import advisor_service
+
+        try:
+            brief = advisor_service.daily_brief(selected)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("server: advisor daily_brief 失败 — %s", exc)
+            brief = {
+                "trade_date": selected.isoformat() if selected else None,
+                "market_temp": {
+                    "level": "mild",
+                    "label": "暂无数据",
+                    "is_extreme_ice": False,
+                    "phase": "",
+                    "summary": f"简报加载失败：{exc}",
+                    "stats": {},
+                },
+                "picks": [],
+                "picks_source": "none",
+                "holdings": [],
+                "summary": {
+                    "holding_count": 0,
+                    "total_market_value": 0.0,
+                    "total_cost_value": 0.0,
+                    "total_pnl_amount": 0.0,
+                    "total_pnl_pct_display": 0.0,
+                    "attention_count": 0,
+                },
+                "cpt_enabled": False,
+            }
+        data = {
+            "brief": brief,
+            "default_entry_date": brief.get("trade_date")
+            or (selected.isoformat() if selected else ""),
+        }
+    elif layer == "intuitive":
         data = _load_intuitive_data(selected)
     elif layer == "logic":
         data = _load_logic_data(selected)
@@ -703,6 +739,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             code = _query_arg(parsed, "code")
             self._send_json(stock_service.llm_for(code, _query_date(parsed)))
+            return
+
+        # 个人波段助手简报（只读）
+        if parsed.path == "/api/advisor/brief":
+            from emotion_core.services import advisor_service
+
+            try:
+                target_date = _opt_date(parsed, "date")
+                brief = advisor_service.daily_brief(target_date)
+                self._send_json({"ok": True, **brief})
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("api/advisor/brief 失败：%s", exc)
+                self._send_json({"ok": False, "error": str(exc)}, 500)
             return
 
         # 持仓决策（R3，docs/17）：HTTP **恒只读**，落库只走 CLI --persist
@@ -836,6 +887,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, 500)
             return
 
+        if parsed.path in (
+            "/api/positions",
+            "/api/positions/update",
+            "/api/positions/close",
+            "/api/positions/delete",
+        ):
+            self._handle_position_post(parsed.path)
+            return
+
         if parsed.path == "/api/feedback/trade":
             from emotion_core.services.feedback_service import record_trade_feedback
             from emotion_core.utils.dates import today_sh
@@ -869,6 +929,55 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.end_headers()
         self.wfile.write(b'{"ok": false, "error": "not found"}')
+
+    def _handle_position_post(self, path: str) -> None:
+        """持仓管理写接口（添加/编辑/标记卖出/删除）。"""
+        from emotion_core.services import advisor_service
+
+        body, status = _read_post_body(self, trade_api.MAX_BODY_BYTES)
+        if body is None:
+            self._send_json({"ok": False, "error": "invalid or too large Content-Length"}, status)
+            return
+        try:
+            data = json.loads(body.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("请求体必须是 JSON 对象")
+            if path == "/api/positions":
+                pos = advisor_service.create_holding(
+                    code=data.get("code", ""),
+                    entry_price=data.get("entry_price"),
+                    shares=data.get("shares"),
+                    entry_date=data.get("entry_date"),
+                    note=data.get("note", ""),
+                )
+                self._send_json({"ok": True, "position": pos}, 200)
+                return
+            pid = data.get("id")
+            if path == "/api/positions/update":
+                updated = advisor_service.edit_holding(
+                    pid,
+                    entry_price=data.get("entry_price") if "entry_price" in data else None,
+                    shares=data.get("shares") if "shares" in data else None,
+                    entry_date=data.get("entry_date") if "entry_date" in data else None,
+                    note=data.get("note") if "note" in data else None,
+                )
+                self._send_json({"ok": updated, "updated": updated}, 200 if updated else 404)
+                return
+            if path == "/api/positions/close":
+                closed = advisor_service.close_holding(
+                    pid,
+                    close_price=data.get("close_price") if "close_price" in data else None,
+                    closed_date=data.get("closed_date") if "closed_date" in data else None,
+                )
+                self._send_json({"ok": closed, "closed": closed}, 200 if closed else 404)
+                return
+            deleted = advisor_service.remove_holding(pid)
+            self._send_json({"ok": deleted, "deleted": deleted}, 200 if deleted else 404)
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("position API failed (%s): %s", path, exc)
+            self._send_json({"ok": False, "error": str(exc)}, 500)
 
     def _handle_lab_strategies(self) -> None:
         """只读返回 Lab 中 LLM 策略观察台的双口径绩效榜（供策略页首屏联动）。"""

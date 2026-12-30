@@ -12,6 +12,7 @@
             <div class="header-left">
                 <a href="{{ base_path }}/{{ date_query }}" class="brand">Emotion Core</a>
                 <nav class="nav" aria-label="主功能区">
+                    <a href="{{ base_path }}/advisor{{ date_query }}" {% if active_layer == "advisor" %}class="active"{% endif %}>助手</a>
                     <a href="{{ base_path }}/{{ date_query }}" {% if active_layer == "intuitive" %}class="active"{% endif %}>复盘</a>
                     <a href="{{ base_path }}/strategy{{ date_query }}" {% if active_layer == "strategy" %}class="active"{% endif %}>策略</a>
                     <a href="{{ base_path }}/stock{{ date_query }}" {% if active_layer == "stock" %}class="active"{% endif %}>个股</a>

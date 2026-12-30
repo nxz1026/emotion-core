@@ -572,5 +572,6 @@ def select_daily_picks(
     )
     selected = picks[:effective_limit]
     for pick in selected:
+        pick.pop("_strategy_count", None)
         pick.pop("_trend_ok", None)
     return selected

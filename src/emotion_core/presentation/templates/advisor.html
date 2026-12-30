@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% block title %}个人助手 · {{ banner.selected_iso or brief.trade_date or "" }}{% endblock %}
+{% block content %}
+{% set temp = brief.market_temp %}
+{% set summary = brief.summary %}
+
+{# ── 1. 大盘温度计横条 ── #}
+<section class="advisor-temp advisor-temp-{{ temp.level or 'mild' }}" aria-label="大盘温度计">
+    <div class="advisor-temp-main">
+        <div class="advisor-temp-head">
+            <span class="advisor-temp-pill">{{ temp.label or "暂无数据" }}</span>
+            {% if brief.trade_date %}<span class="muted">数据日 {{ brief.trade_date }}</span>{% endif %}
+            {% if temp.phase %}<span class="badge badge-muted">周期：{{ temp.phase }}</span>{% endif %}
+            {% if brief.cpt_enabled %}
+            <span class="badge badge-success">CPT 结构位已接入</span>
+            {% else %}
+            <span class="badge badge-muted">CPT 默认关闭（均线兜底）</span>
+            {% endif %}
+        </div>
+        <p class="advisor-temp-summary">{{ temp.summary or "暂无大盘温度说明。" }}</p>
+    </div>
+    <div class="advisor-temp-stats">
+        <div>
+            <span class="kpi-label">涨停</span>
+            <strong class="up">{{ temp.stats.limit_up_count if temp.stats and temp.stats.limit_up_count is not none else "—" }}</strong>
+        </div>
+        <div>
+            <span class="kpi-label">跌停</span>
+            <strong class="down">{{ temp.stats.limit_down_count if temp.stats and temp.stats.limit_down_count is not none else "—" }}</strong>
+        </div>
+        <div>
+            <span class="kpi-label">最高连板</span>
+            <strong>{{ temp.stats.max_limit_days if temp.stats and temp.stats.max_limit_days is not none else "—" }}</strong>
+        </div>
+    </div>
+</section>
+
+<div class="advisor-toast" id="advisor-toast" style="display:none" role="status"></div>
+
+{# ── 2. 双卡布局：我的持仓盯盘 + 今日精选 ── #}
+<div class="advisor-grid">
+    {# 左/上主卡：我的持仓盯盘 #}
+    <section class="card advisor-card">
+        <div class="card-head">
+            <div>
+                <h2>我的持仓盯盘</h2>
+                <span class="muted">固定止损 -7% · 盈利 10% 后回撤 5% 移动止盈 · 破位/冰点预警</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-toggle-add">+ 添加持仓</button>
+        </div>
+
+        <div class="advisor-summary-strip">
+            <div class="advisor-stat">
+                <span class="kpi-label">持仓只数</span>
+                <strong>{{ summary.holding_count or 0 }}</strong>
+            </div>
+            <div class="advisor-stat">
+                <span class="kpi-label">总市值</span>
+                <strong>¥{{ '%.2f'|format(summary.total_market_value or 0) }}</strong>
+            </div>
+            <div class="advisor-stat">
+                <span class="kpi-label">总浮盈亏</span>
+                <strong class="{% if (summary.total_pnl_amount or 0) > 0 %}up{% elif (summary.total_pnl_amount or 0) < 0 %}down{% endif %}">
+                    {{ '%+.2f'|format(summary.total_pnl_amount or 0) }}
+                    <small>（{{ '%+.2f'|format(summary.total_pnl_pct_display or 0) }}%）</small>
+                </strong>
+            </div>
+            <div class="advisor-stat">
+                <span class="kpi-label">今日提醒</span>
+                <strong class="{% if (summary.attention_count or 0) > 0 %}down{% else %}up{% endif %}">
+                    {{ summary.attention_count or 0 }} 只
+                </strong>
+            </div>
+        </div>
+
+        {# 折叠式添加持仓表单 #}
+        <form id="add-position-form" class="advisor-form" style="display:none" autocomplete="off">
+            <div class="advisor-form-title">录入新持仓</div>
+            <div class="advisor-form-grid">
+                <label>股票代码
+                    <input type="text" id="pos-code" name="code" placeholder="如 600519" required maxlength="6">
+                </label>
+                <label>成本价（元）
+                    <input type="number" id="pos-price" name="entry_price" step="0.001" min="0.001" placeholder="20.50" required>
+                </label>
+                <label>股数
+                    <input type="number" id="pos-shares" name="shares" step="100" min="1" placeholder="100" required>
+                </label>
+                <label>买入日期
+                    <input type="date" id="pos-date" name="entry_date" value="{{ default_entry_date }}">
+                </label>
+                <label class="advisor-form-wide">备注（可选）
+                    <input type="text" id="pos-note" name="note" placeholder="比如：看均线多头试仓">
+                </label>
+            </div>
+            <div class="advisor-form-actions">
+                <button type="submit" class="btn btn-sm btn-primary">保存持仓</button>
+                <button type="button" class="btn btn-sm" id="btn-cancel-add">取消</button>
+            </div>
+        </form>
+
+        {% if brief.holdings %}
+        <div class="advisor-list">
+            {% for h in brief.holdings %}
+            {% set lv = h.levels or {} %}
+            <article class="advisor-item {% if h.needs_attention %}is-alert{% endif %}"
+                     data-pos-id="{{ h.position_id }}"
+                     data-code="{{ h.code }}"
+                     data-cost="{{ h.cost }}"
+                     data-shares="{{ h.shares }}"
+                     data-entry-date="{{ h.entry_date or '' }}"
+                     data-note="{{ h.note or '' }}"
+                     data-price="{{ h.current_price if h.current_price is not none else '' }}">
+                <div class="advisor-item-head">
+                    <div class="advisor-item-title">
+                        <a href="{{ base_path }}/stock?code={{ h.code }}&date={{ brief.trade_date or '' }}">
+                            <strong>{{ h.name or h.code }}</strong>
+                            <code class="muted">{{ h.code }}</code>
+                        </a>
+                        <span class="badge {% if h.action == 'SELL' %}badge-danger{% elif h.action == 'TRIM' %}badge-warning{% else %}badge-success{% endif %}">
+                            {{ h.action_label }}
+                        </span>
+                        {% if h.cpt_used %}<span class="badge badge-muted">CPT</span>{% endif %}
+                    </div>
+                    <div class="advisor-item-pnl">
+                        {% if h.pnl_pct_display is not none %}
+                        <strong class="{% if h.pnl_pct_display > 0 %}up{% elif h.pnl_pct_display < 0 %}down{% endif %}">
+                            {{ '%+.2f'|format(h.pnl_pct_display) }}%
+                        </strong>
+                        <span class="muted">（{{ '%+.2f'|format(h.pnl_amount or 0) }} 元）</span>
+                        {% else %}
+                        <span class="muted">暂无盈亏</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="advisor-metrics-row">
+                    <span>现价 <strong>{{ '%.2f'|format(h.current_price) if h.current_price is not none else '—' }}</strong></span>
+                    <span>成本 <strong>{{ '%.3f'|format(h.cost) }}</strong></span>
+                    <span>股数 <strong>{{ h.shares }}</strong></span>
+                    <span>止损 <strong class="down">{{ '%.2f'|format(lv.stop_loss_price) if lv.stop_loss_price is not none else '—' }}</strong></span>
+                    <span>移动止盈 <strong>{{ '%.2f'|format(lv.trailing_stop_price) if lv.trailing_stop_price is not none else '未激活' }}</strong></span>
+                    <span>{{ lv.support_label or '支撑' }} <strong>{{ '%.2f'|format(lv.support_price) if lv.support_price is not none else '—' }}</strong></span>
+                </div>
+
+                <ul class="advisor-reasons">
+                    {% for r in h.reasons %}
+                    <li>{{ r }}</li>
+                    {% endfor %}
+                </ul>
+
+                {% if h.note %}
+                <p class="muted advisor-note">备注：{{ h.note }}</p>
+                {% endif %}
+
+                <div class="advisor-item-actions">
+                    <button type="button" class="btn btn-sm" onclick="openEditPosition(this)">编辑</button>
+                    <button type="button" class="btn btn-sm" onclick="closePosition(this)">标记卖出</button>
+                    <button type="button" class="btn btn-sm btn-danger-ghost" onclick="deletePosition(this)">删除</button>
+                    <a class="btn-link" href="{{ base_path }}/stock?code={{ h.code }}&date={{ brief.trade_date or '' }}">个股诊断 ›</a>
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="advisor-empty">
+            <p>目前还没有录入持仓。点击右上角「+ 添加持仓」，或者在右侧「今日精选」里点「我买了」，每天盘后会自动帮你盯着止损、移动止盈和破位风险。</p>
+        </div>
+        {% endif %}
+    </section>
+
+    {# 右/下主卡：今日精选 #}
+    <section class="card advisor-card">
+        <div class="card-head">
+            <div>
+                <h2>今日精选（{{ brief.picks|length }} 只）</h2>
+                <span class="muted">
+                    来源：
+                    {% if brief.picks_source == "strategy_signal" %}波段策略信号聚合
+                    {% elif brief.picks_source == "fallback_trend" %}趋势兜底筛选（今日无策略信号）
+                    {% else %}暂无符合条件候选{% endif %}
+                </span>
+            </div>
+            <a class="btn-link" href="{{ base_path }}/strategy{{ date_query }}">全部策略 ›</a>
+        </div>
+
+        {% if brief.picks %}
+        <div class="advisor-list">
+            {% for p in brief.picks %}
+            <article class="advisor-pick">
+                <div class="advisor-item-head">
+                    <div class="advisor-item-title">
+                        <a href="{{ base_path }}/stock?code={{ p.code }}&date={{ brief.trade_date or '' }}">
+                            <strong>{{ p.name or p.code }}</strong>
+                            <code class="muted">{{ p.code }}</code>
+                        </a>
+                        {% if p.score is not none %}<span class="badge badge-muted">{{ p.score }} 分</span>{% endif %}
+                    </div>
+                    <div class="advisor-item-pnl">
+                        <strong>{{ '%.2f'|format(p.close) if p.close is not none else '—' }}</strong>
+                        {% if p.pct_chg is not none %}
+                        <span class="{% if p.pct_chg > 0 %}up{% elif p.pct_chg < 0 %}down{% endif %}">
+                            {{ '%+.2f'|format(p.pct_chg) }}%
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="advisor-tags">
+                    {% for s in p.strategies %}
+                    <span class="badge badge-success">{{ s }}</span>
+                    {% endfor %}
+                    {% if p.pct_chg_5d is not none %}
+                    <span class="badge badge-muted">近5日 {{ '%+.1f'|format(p.pct_chg_5d) }}%</span>
+                    {% endif %}
+                </div>
+
+                <dl class="advisor-pick-dl">
+                    <dt>为什么选</dt>
+                    <dd>{{ p.why }}</dd>
+                    <dt>风险在哪</dt>
+                    <dd>{{ p.risk }}</dd>
+                    <dt>走坏参考</dt>
+                    <dd>{{ p.invalidation }}</dd>
+                    {% if p.watch_zone %}
+                    <dt>观察区间</dt>
+                    <dd>{{ p.watch_zone }}</dd>
+                    {% endif %}
+                </dl>
+
+                <div class="advisor-item-actions">
+                    <button type="button" class="btn btn-sm btn-primary"
+                            onclick="prefillBuy('{{ p.code }}', '{{ p.close if p.close is not none else '' }}')">
+                        我买了
+                    </button>
+                    <a class="btn-link" href="{{ base_path }}/stock?code={{ p.code }}&date={{ brief.trade_date or '' }}">详情诊断 ›</a>
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="advisor-empty">
+            <p>今天没有符合波段风控条件的精选标的。宁可空仓等待，也不硬推高风险股票。</p>
+        </div>
+        {% endif %}
+    </section>
+</div>
+
+<script>
+window.__ADVISOR_CFG__ = {
+    basePath: {{ base_path|tojson }},
+    defaultDate: {{ default_entry_date|tojson }}
+};
+</script>
+<script src="{{ base_path }}/static/advisor.js"></script>
+{% endblock %}

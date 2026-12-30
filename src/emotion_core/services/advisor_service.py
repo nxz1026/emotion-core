@@ -325,14 +325,18 @@ def _build_signal_candidates(
     candidates: list[dict[str, Any]] = []
     for sig, code in normalized:
         stock = stock_map.get(code, {})
-        name = str(sig.get("name") or stock.get("name") or "").strip()
+        strategy_key = str(sig.get("strategy") or "").strip()
+        sig_name = str(sig.get("name") or "").strip()
+        # strategy_signal.name 在存量数据里实测存的是策略名而非股票简称，必须优先取 stock_basic.name
+        fallback_name = sig_name if sig_name != strategy_key else ""
+        name = str(stock.get("name") or fallback_name).strip()
         metrics = _metrics_from_bars(bars_map.get(code, []))
         drv = derived_map.get(code, {})
         candidates.append(
             {
                 "code": code,
                 "name": name,
-                "strategy": str(sig.get("strategy") or "").strip(),
+                "strategy": strategy_key,
                 "action": sig.get("action"),
                 "score": sig.get("score"),
                 "confidence": sig.get("confidence"),

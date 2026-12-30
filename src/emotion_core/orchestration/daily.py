@@ -418,6 +418,12 @@ def _run_step(step: str, trade_date: date) -> str:
         from emotion_core.algorithms import health
 
         health.push(trade_date)
+        try:
+            from emotion_core.services.notify import push_advisor_daily
+
+            push_advisor_daily(trade_date)
+        except Exception as exc:  # noqa: BLE001 - 个人简报推送默认关且 fail-soft
+            log.warning("advisor daily push skipped: %s", exc)
     else:
         raise ValueError(f"未知步骤: {step}")
     return ""

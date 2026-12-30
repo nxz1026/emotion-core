@@ -530,3 +530,39 @@ def push_watch_signals(rows: list[dict] | None, trade_date: _date | None = None)
 def reset_watch_dedup() -> None:
     """测试用：清空 WATCH 节流字典。生产代码不应调用。"""
     _WATCH_DEDUP.clear()
+
+
+_TRUEY = {"1", "true", "yes", "on"}
+
+
+def push_advisor_daily(trade_date: _date | None = None) -> bool:
+    """推送个人波段助手盘后简报（默认关闭，需显式设置 `EMOTION_ADVISOR_PUSH=1`）。
+
+    webhook 优先读 `EMOTION_ADVISOR_WEBHOOK_URL`，未配置则回退 `LKL_WEBHOOK_URL`。
+    未启用、缺 webhook 或发送失败一律返回 False 且不抛异常。
+    """
+    enabled = os.environ.get("EMOTION_ADVISOR_PUSH", "").strip().lower() in _TRUEY
+    if not enabled:
+        return False
+    url = os.environ.get("EMOTION_ADVISOR_WEBHOOK_URL", "").strip() or _cfg("LKL_WEBHOOK_URL", "")
+    if not url:
+        log.info("个人助手推送已开启但未配置 webhook，跳过")
+        return False
+    try:
+        from emotion_core.services import advisor_service
+
+        brief = advisor_service.daily_brief(trade_date)
+        text = advisor_service.format_push_message(brief)
+        if not text:
+            return False
+        channel = _guess_channel(url)
+        import requests
+
+        resp = requests.post(url, json=_payload(channel, text), timeout=10)
+        ok = _resp_ok(channel, resp)
+        if not ok:
+            log.warning("个人助手推送失败（%s）：%s", channel, resp.text[:120])
+        return ok
+    except Exception as exc:  # noqa: BLE001 - 推送失败不影响主流程
+        log.warning("个人助手推送异常：%s", exc)
+        return False
