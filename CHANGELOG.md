@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 新增 · 2026-12-30 个人波段助手与持仓盯盘面板
+
+- **老代码归档**：将改动前的 `main`（`0b983d6`）备份并推送为 `old` / `origin/old` 分支，后续迭代统一在 `main` 上推进。
+- **Phase 1 · 纯算法引擎（`4b0e2f8`）**：新增 `algorithms/swing_advisor.py` 与单测，提供大盘温度计、持仓盯盘评估（-7% 固定止损、盈利超 10% 后回撤 5% 移动止盈、MA20 或 CPT 结构支撑、极端冰点预警）及波段精选过滤聚合。
+- **Phase 2 · 持仓 CRUD 与每日简报服务（`c8d0814`）**：在 `data/holding_store.py` 增补 `position` 表增删改查接口；新增 `services/advisor_service.py` 编排 `daily_brief()` 与推送摘要（主路 `strategy_signal` 优先取 `stock_basic.name`、无信号时自动降级 `fallback_trend`、CPT 结构位保持默认关闭且 fail-soft 降级）。
+- **Phase 3 · 双卡 Web 界面、API 与可选盘后推送（`564c4bf`）**：
+  - 新增 `/advisor` 个人助手页面（`advisor.html`、`advisor.js`、`dashboard.css` 样式）、顶栏第一位「助手」导航、`GET /api/advisor/brief` 及 `/api/positions{,/update,/close,/delete}` 四条写接口；修复 `strategy_signal.name` 存策略键名及 `server.py` 局部变量 `date` 遮蔽问题；
+  - `services/notify.py` 新增 `push_advisor_daily`（受 `EMOTION_ADVISOR_PUSH=1` 控制，默认关，webhook 优先 `EMOTION_ADVISOR_WEBHOOK_URL` 并回退 `LKL_WEBHOOK_URL`），并在 `orchestration/daily.py` 的 `health` 步末尾 fail-soft 调用。
+- **文档与上线验证（`29a3908`）**：同步更新 `README.md`；重启 `emotion-core-dash.service` 并只读实测 `/advisor`、`/api/advisor/brief`、`/static/advisor.js`、`/` 均返回 200。
+
 ### 重构与演进 · 2026-12-15 v2 重构（治理/减法/反馈闭环/策略评估/本机模型）与退役清理
 
 - **治理定锚（Phase 0，`b6500a4`）**：定稿 `docs/decisions/0004-两层治理与模型接入边界.md`，明确「奎爷层冻结只读 vs Owner 层门禁驱动进化」与本机模型接入红线（默认关闭、fail-soft、PIT、先影子后门禁）；新增实施总计划 `docs/21-重构与演进实施计划-v2.md`。
