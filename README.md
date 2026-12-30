@@ -115,6 +115,7 @@ Wind 日额度加不了（用户拍板「慢慢拉」），两条链共用同一
 
 | 页面 | 路径 | 内容 |
 |---|---|---|
+| **个人助手** | `/ecpt/emotion/advisor` | **大盘温度计 + 我的持仓盯盘（-7% 止损 / +10% 回撤 5% 移动止盈 / MA20 或 CPT 结构位支撑 / 冰点预警，支持网页增删改与标记卖出）+ 今日波段精选（2~3 只 + 大白话理由）** |
 | 直观层 | `/ecpt/emotion/` | 快照日期（默认最新交易日）+ 市场结论（阶段 / 买入窗口 / 涨跌停家数 / 最高板 / 生态评级）+ 当日推荐 + 当日最高板梯队（均可点进个股诊断） |
 | 逻辑层 | `/ecpt/emotion/logic` | 市场参数与梯队明细 |
 | 算法层 | `/ecpt/emotion/algorithm` | 公式与阈值（涨停价公式由 `utils/price` 现算，展示层不写死公式） |
@@ -211,6 +212,16 @@ PYTHONPATH=src .venv/bin/python -m emotion_core.algorithms.compare 2026-10-17   
 # CPT 点位（HTTP，恒只读）：GET /api/cpt/points?code=601811&user=alice
 # 关注列表（HTTP，恒只读）：GET /api/watchlist?user=alice
 # 关注列表（HTTP，写）：  POST /api/watchlist  body={"action":"add|remove|restore","code":"601811","note":"...","user":"alice"}
+# 个人波段助手（HTTP）：
+#   GET  /api/advisor/brief?date=YYYY-MM-DD  ← 只读返回大盘温度 + 持仓盯盘评估 + 今日精选
+#   POST /api/positions                      ← 新增持仓 {"code","entry_price","shares","entry_date","note"}
+#   POST /api/positions/update               ← 修改持仓 {"id","entry_price","shares","entry_date","note"}
+#   POST /api/positions/close                ← 标记卖出 {"id","close_price","closed_date"}
+#   POST /api/positions/delete               ← 删除持仓 {"id"}
+# 环境变量开关：
+#   EMOTION_ADVISOR_PUSH=1                   ← 启用 daily health 步末尾的飞书/微信盘后简报推送（默认关）
+#   EMOTION_ADVISOR_WEBHOOK_URL=...          ← 个人简报 webhook（未配时回退 LKL_WEBHOOK_URL）
+#   CPT_ENABLED=1                            ← 启用 CPT 缠论结构位（默认关，关闭时自动回落 20 日均线支撑）
 ```
 
 ---
